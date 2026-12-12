@@ -22,6 +22,10 @@ const pageHeaders = {
 const EXPRESS_URL = 'https://hk.app.joox.com/fcgi-bin/music_express'
 const EXPRESS_UA = 'JOOX 70003(android 10)'
 
+// 与 plugins/lyricWord.ts、qs 保持一致：带这个前缀的歌词无视「逐字歌词」开关强制逐字。
+// online.ts 也靠它区分「已经解析过逐字的新缓存」和「需要回源的旧缓存」。
+const FORCE_WORD_LYRIC_TAG = '[lx:force-word]'
+
 /**
  * 音质档位 -> music_express 的文件名前缀。
  *
@@ -180,7 +184,8 @@ const buildExpressBody = (musicname) => `<?xml version="1.0" encoding="utf-8"?>
  * 响应结构：
  *   <servers><server>http://hk.stream.music.joox.com/</server>…</servers>
  *   <hdVkey><item name="M800….mp3">VKEY&amp;hdnts=exp=…~hmac=…</item></hdVkey>
- * 只有 item 里的 vkey 对应的直链能下载（顶层 <vkey> 是通用 vkey，实测 401）。
+ * 只使用与文件名对应的 hdVkey item：实测各节点对 item vkey 都放行，而顶层 <vkey>
+ * 在部分节点（如 ak-hk）稳定返回 401。少一半候选，探测也更快。
  */
 const fetchExpressUrls = async (musicname) => {
   const { body, statusCode } = await httpFetch(EXPRESS_URL, {
@@ -204,59 +209,103 @@ const fetchExpressUrls = async (musicname) => {
   }
   if (!servers.length) throw new Error('JOOX 取流接口未返回服务器地址')
 
-  // 优先用 hdVkey 里与文件名对应的 item vkey
+  // 只用 hdVkey 里与文件名对应的 item vkey
   const itemRegex = new RegExp(
     `<item name="${musicname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">([^<]*)</item>`
   )
   const itemMatched = itemRegex.exec(xml)
-  const vkeys = []
-  if (itemMatched?.[1]?.trim()) vkeys.push(unescapeXml(itemMatched[1].trim()))
-  const topVkey = /<vkey>([^<]*)<\/vkey>/.exec(xml)
-  if (topVkey?.[1]?.trim()) vkeys.push(unescapeXml(topVkey[1].trim()))
-  if (!vkeys.length) throw new Error('JOOX 取流接口未返回 vkey')
+  if (!itemMatched?.[1]?.trim()) throw new Error('JOOX 取流接口未返回 vkey')
+  const vkey = unescapeXml(itemMatched[1].trim())
 
   // servers 顺序每次不同，ak-hk 与 hk 两个节点都可用，逐个尝试
-  const urls = []
-  for (const server of servers) {
-    for (const vkey of vkeys) {
-      const query = `vkey=${vkey}&uin=0&guid=0`
-      // 统一升到 https，避免明文音频在 Android 上被拦截
-      urls.push(`${server.replace(/^http:\/\//i, 'https://').replace(/\/+$/, '')}/${musicname}?${query}`)
-    }
-  }
-  return urls
+  return servers.map((server) => {
+    const query = `vkey=${vkey}&uin=0&guid=0`
+    // 统一升到 https，避免明文音频在 Android 上被拦截
+    return `${server.replace(/^http:\/\//i, 'https://').replace(/\/+$/, '')}/${musicname}?${query}`
+  })
 }
 
 /**
- * 探测候选直链，返回第一个真正可下载的（连同总字节数）。
+ * 探测候选直链，返回最先成功的那个（连同总字节数）。
  *
- * servers 与 vkey 的组合并非全部可用：实测 ak-hk 节点对某些文件名会 403，
- * 而 hk 节点正常，且 <servers> 的顺序每次响应都不同。直接取 urls[0] 会随机翻车，
- * 所以这里用 `Range: bytes=0-0` 逐个探测，只返回 200/206 的那个。
+ * servers 的组合并非全部可用：实测 ak-hk 节点对某些文件名会 403，而 hk 节点正常，
+ * 且 <servers> 的顺序每次响应都不同。直接取 urls[0] 会随机翻车，所以这里并发探测，
+ * 谁先返回 200/206 就用谁——串行逐个试在坏节点上会白等好几秒。
  * 顺带从 content-range 拿到真实体积，供 fetchActualQualities 复用。
  */
 const probePlayableUrl = async (urls) => {
-  for (const url of urls) {
-    try {
-      const { headers: respHeaders, statusCode } = await httpFetch(url, {
-        headers: { 'User-Agent': EXPRESS_UA, Range: 'bytes=0-0' },
-        timeout: 12000,
-      }).promise
-      if (statusCode !== 200 && statusCode !== 206) continue
+  const tasks = urls.map(async (url) => {
+    const { headers: respHeaders, statusCode } = await httpFetch(url, {
+      headers: { 'User-Agent': EXPRESS_UA, Range: 'bytes=0-0' },
+      timeout: 12000,
+    }).promise
+    if (statusCode !== 200 && statusCode !== 206) throw new Error(`status ${statusCode}`)
 
-      const headerMap = respHeaders ?? {}
-      const contentRange =
-        headerMap['content-range'] ?? headerMap['Content-Range'] ?? headerMap['contentRange']
-      let total = 0
-      if (typeof contentRange === 'string') {
-        total = Number.parseInt(contentRange.split('/').pop(), 10) || 0
-      }
-      return { url, total }
-    } catch {
-      /* 换下一个候选 */
+    const headerMap = respHeaders ?? {}
+    const contentRange =
+      headerMap['content-range'] ?? headerMap['Content-Range'] ?? headerMap['contentRange']
+    let total = 0
+    if (typeof contentRange === 'string') {
+      total = Number.parseInt(contentRange.split('/').pop(), 10) || 0
     }
-  }
-  return null
+    return { url, total }
+  })
+  if (!tasks.length) return null
+
+  // Promise.any 在部分 Hermes 版本缺失，这里手写「首个成功」
+  return new Promise((resolve, reject) => {
+    let pending = tasks.length
+    for (const task of tasks) {
+      task.then(resolve, () => {
+        if (--pending === 0) reject(new Error('all candidates failed'))
+      })
+    }
+  }).catch(() => null)
+}
+
+// songmid+档位 -> { expire, playable }，播放 / 搜索列表 / 下载弹窗共用同一份探测结果，
+// 避免同一首歌在多个入口重复发 express + 探测请求。
+const probeCache = new Map()
+const inflightProbes = new Map()
+const PROBE_CACHE_TTL = 5 * 60 * 1000
+const PROBE_FAIL_TTL = 60 * 1000
+const PROBE_CACHE_MAX = 200
+
+const getPlayableQuality = (songmid, quality) => {
+  const key = `${songmid}|${quality}`
+  const cached = probeCache.get(key)
+  if (cached && cached.expire > Date.now()) return Promise.resolve(cached.playable)
+
+  const inflight = inflightProbes.get(key)
+  if (inflight) return inflight
+
+  const file = QUALITY_FILE_PREFIX[quality]
+  if (!file) return Promise.resolve(null)
+  const musicname = `${file.prefix}${songmid}.${file.ext}`
+
+  const task = fetchExpressUrls(musicname)
+    .then((urls) => probePlayableUrl(urls))
+    .then(
+      (playable) => {
+        if (probeCache.size >= PROBE_CACHE_MAX) probeCache.clear()
+        probeCache.set(key, {
+          expire: Date.now() + (playable ? PROBE_CACHE_TTL : PROBE_FAIL_TTL),
+          playable,
+        })
+        return playable
+      },
+      (err) => {
+        // 接口异常也做短时负缓存，避免列表刷新时反复打同一个失败档位
+        if (probeCache.size >= PROBE_CACHE_MAX) probeCache.clear()
+        probeCache.set(key, { expire: Date.now() + PROBE_FAIL_TTL, playable: null })
+        throw err
+      }
+    )
+    .finally(() => {
+      inflightProbes.delete(key)
+    })
+  inflightProbes.set(key, task)
+  return task
 }
 
 /**
@@ -276,15 +325,13 @@ export const getMusicUrl = (songInfo, type) => {
     const tryQualities = [type, ...(QUALITY_FALLBACK[type] ?? [])]
     let lastErr = null
     for (const quality of tryQualities) {
-      const file = QUALITY_FILE_PREFIX[quality]
-      if (!file) continue
-      const musicname = `${file.prefix}${songmid}.${file.ext}`
+      if (!QUALITY_FILE_PREFIX[quality]) continue
       try {
-        const urls = await fetchExpressUrls(musicname)
-        const playable = await probePlayableUrl(urls)
+        // 搜索列表 / 下载弹窗已经探测过的档位直接命中缓存，播放不再重复请求
+        const playable = await getPlayableQuality(songmid, quality)
         if (!playable) throw new Error('所有候选节点均不可用')
         log.warn(
-          `load_url_ok source=joox song_id=${songId} requested=${type} actual=${quality} candidates=${urls.length} bytes=${playable.total}`
+          `load_url_ok source=joox song_id=${songId} requested=${type} actual=${quality} bytes=${playable.total}`
         )
         return { url: playable.url, type: quality, headers: { 'User-Agent': EXPRESS_UA } }
       } catch (err) {
@@ -346,10 +393,13 @@ export const getLyric = (songInfo) => {
         if (parsed?.lyric) {
           const lyric = simplify(parsed.lyric).trim()
           // 逐字时间标签是纯数字，不会被繁转简改动；只转换其中的汉字
-          const lxlyric = parsed.chase ? simplify(parsed.chase).trim() : ''
+          const wordLyric = parsed.chase ? simplify(parsed.chase).trim() : ''
+          // 标记强制逐字：QRC 自带逐字数据，不应受「逐字歌词」开关影响；
+          // 同时让 online.ts 能识别「这份缓存已经带逐字」，避免每次播放都回源。
+          const lxlyric = wordLyric ? `${FORCE_WORD_LYRIC_TAG}\n${wordLyric}` : ''
           log.warn(
             `lyric_parse source=joox song_id=${songId} type=qrc lines=${lyric.split('\n').length} word_lines=${
-              lxlyric ? lxlyric.split('\n').length : 0
+              wordLyric ? wordLyric.split('\n').length : 0
             }`
           )
           return { lyric, tlyric: '', rlyric: '', lxlyric }
@@ -429,26 +479,26 @@ export const fetchActualQualities = async (musicInfo) => {
   }
 
   const sizes = {}
-  // 6 个档位各要 1 次 express + 1 次探测，全并发容易把接口打限流；分批跑。
-  const entries = JOOX_QUALITY_ORDER.map((quality) => [quality, QUALITY_FILE_PREFIX[quality]]).filter(
-    ([, file]) => !!file
+  // 六档位全并发：每次 express 约 200ms，候选直链也并发探测，整首探测时间从
+  // 原来分批串行的 4~5s 降到 1s 左右；结果同时写进 getPlayableQuality 缓存，
+  // 播放 / 下载弹窗直接复用，不再重复探测。
+  const entries = JOOX_QUALITY_ORDER.map((quality) => [
+    quality,
+    QUALITY_FILE_PREFIX[quality],
+  ]).filter(([, file]) => !!file)
+  const results = await Promise.all(
+    entries.map(async ([quality]) => {
+      try {
+        const playable = await getPlayableQuality(songmid, quality)
+        if (playable?.total > 0) return [quality, playable.total]
+      } catch {
+        /* 该档位不可用，不展示 */
+      }
+      return null
+    })
   )
-  const CONCURRENCY = 3
-  for (let i = 0; i < entries.length; i += CONCURRENCY) {
-    await Promise.all(
-      entries.slice(i, i + CONCURRENCY).map(async ([quality, file]) => {
-        const musicname = `${file.prefix}${songmid}.${file.ext}`
-        try {
-          const urls = await fetchExpressUrls(musicname)
-          if (!urls.length) return
-          // 与播放取流共用同一个探测逻辑：只有真正可下载的档位才展示体积
-          const playable = await probePlayableUrl(urls)
-          if (playable?.total > 0) sizes[quality] = playable.total
-        } catch {
-          /* 该档位不可用，不展示 */
-        }
-      })
-    )
+  for (const entry of results) {
+    if (entry) sizes[entry[0]] = entry[1]
   }
 
   if (!Object.keys(sizes).length) {
