@@ -1,0 +1,161 @@
+import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react'
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  View,
+  TouchableOpacity,
+} from 'react-native'
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
+import Text from '@/components/common/Text'
+import { Icon } from '@/components/common/Icon'
+import { createStyle } from '@/utils/tools'
+import { type Lines } from 'lrc-file-parser'
+import { useTheme } from '@/store/theme/hook'
+import { BorderWidths } from '@/theme'
+import { formatPlayTime2 } from '@/utils'
+import { parseColor, toCssRgba } from '@/utils/color'
+import useDynamicBgInk from '../useDynamicBgInk'
+
+export interface PlayLineType {
+  updateScrollInfo: (
+    scrollInfo: NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'] | null
+  ) => void
+  updateLayoutInfo: (listLayoutInfo: { spaceHeight: number; lineHeights: number[] }) => void
+  updateLyricLines: (lyricLines: Lines) => void
+  setVisible: (visible: boolean) => void
+}
+
+interface PlayLineProps {
+  onPlayLine: (time: number) => void
+}
+
+const ANIMATION_DURATION = 300
+
+export default forwardRef<PlayLineType, PlayLineProps>(({ onPlayLine }, ref) => {
+  const theme = useTheme()
+  const dynamicInk = useDynamicBgInk()
+  const [scrollInfo, setScrollInfo] = useState<
+    NativeSyntheticEvent<NativeScrollEvent>['nativeEvent'] | null
+  >(null)
+  const [listLayoutInfo, setListLayoutInfo] = useState<{
+    spaceHeight: number
+    lineHeights: number[]
+  }>({ spaceHeight: 0, lineHeights: [] })
+  const [lyricLines, setLyricLines] = useState<Lines>([])
+  const [visible, setVisible] = useState(false)
+  const ops = useSharedValue(0)
+
+  const hide = useCallback(() => {
+    setVisible(false)
+  }, [])
+
+  const setShow = (visible: boolean) => {
+    ops.value = withTiming(visible ? 1 : 0, { duration: ANIMATION_DURATION }, (finished) => {
+      if (finished && !visible) runOnJS(hide)()
+    })
+  }
+
+  useImperativeHandle(ref, () => ({
+    updateScrollInfo(scrollInfo) {
+      setScrollInfo(scrollInfo)
+    },
+    updateLayoutInfo(listLayoutInfo) {
+      setListLayoutInfo(listLayoutInfo)
+    },
+    updateLyricLines(lyricLines) {
+      setLyricLines(lyricLines)
+    },
+    setVisible(visible) {
+      if (visible) {
+        setVisible(true)
+      }
+      requestAnimationFrame(() => {
+        setShow(visible)
+      })
+    },
+  }))
+
+  const opsStyle = useAnimatedStyle(() => ({ opacity: ops.value }))
+
+  const handlePlayLine = () => {
+    onPlayLine(time / 1000)
+  }
+
+  if (!scrollInfo || !visible) return null
+  const offset = scrollInfo.contentOffset.y + scrollInfo.layoutMeasurement.height * 0.4
+  let lineOffset = listLayoutInfo.spaceHeight
+  let targetLineNum = -1
+  for (let line = 0; line < listLayoutInfo.lineHeights.length; line++) {
+    lineOffset += listLayoutInfo.lineHeights[line]
+    if (lineOffset < offset) continue
+    targetLineNum = line
+    break
+  }
+  if (targetLineNum == -1) targetLineNum = listLayoutInfo.lineHeights.length - 1
+  const time = lyricLines[targetLineNum]?.time ?? 0
+  const timeLabel = formatPlayTime2(time / 1000)
+  return (
+    <Animated.View style={[styles.playLine, opsStyle]}>
+      <Text style={styles.label} color={dynamicInk ?? theme['c-primary-font']} size={13}>
+        {timeLabel}
+      </Text>
+      <View style={styles.lineContent}>
+        <View
+          style={{
+            ...styles.line,
+            borderBottomColor:
+              dynamicInk != null
+                ? toCssRgba(parseColor(dynamicInk), 0.65)
+                : theme['c-primary-alpha-700'],
+          }}
+        />
+        <TouchableOpacity style={styles.button} onPress={handlePlayLine}>
+          <Icon name="play" color={theme['c-button-font']} size={18} />
+        </TouchableOpacity>
+      </View>
+    </Animated.View>
+  )
+})
+
+const styles = createStyle({
+  playLine: {
+    position: 'absolute',
+    width: '100%',
+    top: '40%',
+    left: 0,
+    height: 2,
+  },
+  label: {
+    position: 'absolute',
+    right: 45,
+    bottom: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  lineContent: {
+    position: 'absolute',
+    width: '100%',
+    height: 20,
+    top: -10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  line: {
+    marginLeft: 30,
+    borderBottomWidth: BorderWidths.normal2,
+    borderStyle: 'dashed',
+    flex: 1,
+  },
+  button: {
+    flex: 0,
+    paddingLeft: 5,
+    paddingRight: 15,
+  },
+})
