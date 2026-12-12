@@ -1,0 +1,84 @@
+import { memo, useEffect } from 'react'
+import { View } from 'react-native'
+import InputItem, { type InputItemProps } from '../../components/InputItem'
+import { useI18n } from '@/lang'
+import { useSettingValue } from '@/store/setting/hook'
+import { updateSetting } from '@/core/common'
+import { createStyle, toast } from '@/utils/tools'
+import { log } from '@/utils/log'
+import CookieManager from '@react-native-cookies/cookies'
+import { clearCookiesByDomain } from '@/utils/cookies'
+
+const WY_DOMAIN = 'https://music.163.com'
+
+const syncCookieToNative = async (cookie: string) => {
+  try {
+    await clearCookiesByDomain(WY_DOMAIN)
+
+    if (cookie) {
+      const cookiePairs = cookie.split(';').map((pair) => pair.trim())
+      await Promise.all(
+        cookiePairs.map(async (pair) => {
+          const [name, ...valueParts] = pair.split('=')
+          if (!name || valueParts.length === 0) return
+          await CookieManager.set(WY_DOMAIN, {
+            name: name.trim(),
+            value: valueParts.join('=').trim(),
+            domain: '.music.163.com',
+            path: '/',
+          })
+        })
+      )
+    }
+  } catch (error) {
+    toast('Cookie 同步失败，部分请求可能异常', 'long')
+    throw error
+  }
+}
+
+export default memo(() => {
+  const t = useI18n()
+  const cookie = useSettingValue('common.wy_cookie')
+
+  const setCookie = (val: string) => {
+    updateSetting({ 'common.wy_cookie': val })
+    void syncCookieToNative(val).catch((error) =>
+      log.error('ACCOUNT cookie_sync_failed platform=wy stage=sync_native reason=unknown', error)
+    )
+  }
+
+  const handleChanged: InputItemProps['onChanged'] = (text, callback) => {
+    callback(text)
+    setCookie(text)
+  }
+
+  useEffect(() => {
+    const handleCookieSet = (cookie: string) => {
+      void syncCookieToNative(cookie).catch((error) =>
+        log.error('ACCOUNT cookie_sync_failed platform=wy stage=sync_native reason=unknown', error)
+      )
+    }
+
+    global.app_event.on('wy-cookie-set', handleCookieSet)
+    return () => {
+      global.app_event.off('wy-cookie-set', handleCookieSet)
+    }
+  }, [])
+
+  return (
+    <View style={styles.content}>
+      <InputItem
+        value={cookie}
+        label={t('setting_basic_wy_cookie')}
+        onChanged={handleChanged}
+        placeholder={t('setting_basic_wy_cookie_placeholder')}
+      />
+    </View>
+  )
+})
+
+const styles = createStyle({
+  content: {
+    // marginTop: 10,
+  },
+})

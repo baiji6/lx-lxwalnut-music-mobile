@@ -1,0 +1,342 @@
+import { action, state } from '@/store/userApi'
+import {
+  addUserApi,
+  getUserApiScript,
+  removeUserApi as removeUserApiFromStore,
+  replaceUserApiListCache,
+  setUserApiAllowShowUpdateAlert as setUserApiAllowShowUpdateAlertFromStore,
+  setUserApiIgnoredUpdate as setUserApiIgnoredUpdateFromStore,
+  setUserApiList as setUserApiListFromStore,
+} from '@/utils/data'
+import { destroy, destroyScript, loadScript, updateScriptInfo } from '@/utils/nativeModules/userApi'
+import { log as writeLog } from '@/utils/log'
+import { getAllKeys, removeDataMultiple, saveDataMultiple } from '@/plugins/storage'
+import { storageDataPrefix } from '@/config/constant'
+import settingState from '@/store/setting/state'
+import { updateSetting } from './common'
+import { planApiSourceReconcile } from './apiSourceReconcile'
+
+export type UserApiAdapter = {
+  getMusicUrl?: (
+    songInfo: LX.Music.MusicInfo,
+    quality: LX.Quality
+  ) => {
+    canceleFn: () => void
+    promise: Promise<{
+      type: LX.Quality
+      url: string
+      isQualityFallback: boolean
+      ekey?: string
+      format?: string
+    }>
+  }
+  getLyric?: (songInfo: LX.Music.MusicInfo) => {
+    canceleFn: () => void
+    promise: Promise<unknown>
+  }
+  getPic?: (songInfo: LX.Music.MusicInfo) => {
+    canceleFn: () => void
+    promise: Promise<unknown>
+  }
+}
+
+/**
+ * 能被插件接管的平台。
+ *
+ * 汽水音乐（qs）比较特殊：它本身有内置取流实现，插件只是可选加速/补全，
+ * 所以 qs 允许出现在插件源列表里，但调用方必须保留内置回退。
+ */
+export type UserApiSource = LX.OnlineSource | 'qs' | 'joox'
+
+export type UserApiRuntimeApis = Partial<Record<UserApiSource, UserApiAdapter>>
+
+type Runtime = {
+  apis: UserApiRuntimeApis
+  qualityList: LX.QualityList
+}
+
+type ReadyWaiter = {
+  resolve: () => void
+  reject: (error: Error) => void
+}
+
+const runtimes = new Map<string, Runtime>()
+const readyWaiters = new Map<string, ReadyWaiter[]>()
+const loadingIds = new Set<string>()
+
+const ONLINE_SOURCES: UserApiSource[] = ['kw', 'kg', 'tx', 'wy', 'mg', 'qs']
+
+export const getConfiguredUserApiId = (source: UserApiSource): string => {
+  const setting = settingState.setting
+  const globalId = setting['common.apiSource']
+  if (setting['common.apiSourceMode'] !== 'platform') return globalId
+  // joox 不参与「按平台固定插件」（它只有内置实现），按字符串宽松取值即可
+  const bySource = setting['common.apiSourceBySource'] as Partial<Record<string, string>>
+  return bySource[source] || globalId
+}
+
+export const resolveUserApiAdapter = (
+  source: UserApiSource
+): { id: string; adapter?: UserApiAdapter; isFallback: boolean } => {
+  const setting = settingState.setting
+  const globalId = setting['common.apiSource']
+  const pinned =
+    setting['common.apiSourceMode'] === 'platform'
+      ? (setting['common.apiSourceBySource'] as Partial<Record<string, string>>)[source]
+      : undefined
+  if (pinned && pinned !== globalId) {
+    const pinnedAdapter = runtimes.get(pinned)?.apis[source]
+    if (pinnedAdapter) return { id: pinned, adapter: pinnedAdapter, isFallback: false }
+    const fallbackAdapter = runtimes.get(globalId)?.apis[source]
+    if (fallbackAdapter) {
+      console.log(
+        `[PLUGIN][route] pinned_plugin=${pinned} unsupported_source=${source} fallback_to_default=${globalId}`
+      )
+      return { id: globalId, adapter: fallbackAdapter, isFallback: true }
+    }
+    return { id: pinned, adapter: undefined, isFallback: false }
+  }
+  return {
+    id: pinned || globalId,
+    adapter: runtimes.get(pinned || globalId)?.apis[source],
+    isFallback: false,
+  }
+}
+
+export const refreshUserApiRoutes = () => {
+  const apis: UserApiRuntimeApis = {}
+  const qualityList: LX.QualityList = {}
+  for (const source of ONLINE_SOURCES) {
+    const { adapter, isFallback } = resolveUserApiAdapter(source)
+    if (!adapter) continue
+    apis[source] = adapter
+    if (!isFallback) {
+      const apiId = getConfiguredUserApiId(source)
+      const qualities = runtimes.get(apiId)?.qualityList[source]
+      if (qualities) qualityList[source] = qualities
+    } else {
+      const globalId = settingState.setting['common.apiSource']
+      const qualities = runtimes.get(globalId)?.qualityList[source]
+      if (qualities) qualityList[source] = qualities
+    }
+  }
+  // qs 即使没有插件也要有音质表，否则 qs 歌曲存进列表后会显示成“不支持”
+  if (!qualityList.qs) qualityList.qs = ['320k', '128k']
+
+  global.lx.apis = apis as unknown as typeof global.lx.apis
+  global.lx.qualityList = qualityList
+}
+
+export const getUserApiAdapter = (source: UserApiSource): UserApiAdapter | undefined => {
+  return runtimes.get(getConfiguredUserApiId(source))?.apis[source]
+}
+export const getUserApiAdapterById = (
+  apiId: string,
+  source: UserApiSource
+): UserApiAdapter | undefined => {
+  return runtimes.get(apiId)?.apis[source]
+}
+
+const PLAY_READY_TIMEOUT = 8_000
+
+export const waitUserApiSourceReady = async (
+  source: UserApiSource,
+  timeoutMs = PLAY_READY_TIMEOUT
+): Promise<boolean> => {
+  // 哔哩哔哩没有插件概念，内置实现直接取流
+  if ((source as string) === 'bilibili') return true
+  // 汽水/JOOX 有内置取流兜底：插件没就绪/初始化失败时可以退回内置实现，不能拦播放
+  const hasBuiltinFallback = source === 'qs' || (source as string) === 'joox'
+  if (!/^user_api/.test(getConfiguredUserApiId(source))) return true
+  const resolved = resolveUserApiAdapter(source)
+  if (resolved.adapter) return true
+  // 汽水/JOOX：插件已经加载完却没声明该源，说明它本来就不支持，直接走内置，不要白等 8 秒
+  if (hasBuiltinFallback && !loadingIds.has(resolved.id)) return true
+  if (!state.list.some((api) => api.id === resolved.id)) return true
+  try {
+    console.log(
+      `[PLAYER][gate] ${source} user_plugin_not_ready wait_start timeout_ms=${timeoutMs} plugin=${resolved.id}`
+    )
+    const waitStartAt = Date.now()
+    await waitUntilReady(resolved.id, timeoutMs)
+    console.log(`[PLAYER][gate] ${source} plugin_ready waited_ms=${Date.now() - waitStartAt}`)
+    return true
+  } catch {
+    console.log(
+      `[PLAYER][gate] ${source} plugin_wait_failed reason=init_failed_or_timeout action=${
+        hasBuiltinFallback ? 'use_builtin' : 'delegate_failure_policy'
+      }`
+    )
+    return hasBuiltinFallback
+  }
+}
+
+export const registerUserApiRuntime = (
+  apiId: string,
+  apis: UserApiRuntimeApis,
+  qualityList: LX.QualityList
+) => {
+  runtimes.set(apiId, { apis, qualityList })
+  loadingIds.delete(apiId)
+  for (const waiter of readyWaiters.get(apiId) ?? []) waiter.resolve()
+  readyWaiters.delete(apiId)
+  refreshUserApiRoutes()
+}
+
+export const rejectUserApiRuntime = (apiId: string, error: Error) => {
+  loadingIds.delete(apiId)
+  for (const waiter of readyWaiters.get(apiId) ?? []) waiter.reject(error)
+  readyWaiters.delete(apiId)
+}
+
+const READY_TIMEOUT = 10_000
+
+const waitUntilReady = (apiId: string, timeoutMs = READY_TIMEOUT): Promise<void> => {
+  if (runtimes.has(apiId)) return Promise.resolve()
+  const ready = new Promise<void>((resolve, reject) => {
+    const waiters = readyWaiters.get(apiId) ?? []
+    waiters.push({ resolve, reject })
+    readyWaiters.set(apiId, waiters)
+  })
+  const timeout = new Promise<never>((_, reject) => {
+    setTimeout(() => {
+      loadingIds.delete(apiId)
+      reject(new Error('plugin initialization timeout'))
+    }, timeoutMs)
+  })
+  return Promise.race([ready, timeout])
+}
+
+export const setUserApi = async (apiId: string, waitReady = true) => {
+  if (runtimes.has(apiId)) return
+  const target = state.list.find((api) => api.id === apiId)
+  if (!target) throw new Error('api not found')
+  const ready = waitReady ? waitUntilReady(apiId) : null
+  if (!loadingIds.has(apiId)) {
+    loadingIds.add(apiId)
+    const script = await getUserApiScript(target.id)
+    loadScript({ ...target, script })
+  }
+  if (ready) await ready
+}
+
+export const destroyUserApi = (apiId?: string) => {
+  if (apiId) {
+    runtimes.delete(apiId)
+    loadingIds.delete(apiId)
+    destroyScript(apiId)
+  } else {
+    runtimes.clear()
+    loadingIds.clear()
+    destroy()
+  }
+  refreshUserApiRoutes()
+}
+
+export const setUserApiStatus: (typeof action)['setStatus'] = (status, message) => {
+  action.setStatus(status, message)
+}
+
+export const setUserApiList: (typeof action)['setUserApiList'] = (list) => {
+  action.setUserApiList(list)
+}
+
+export const importUserApi = async (script: string) => {
+  const info = await addUserApi(script)
+  action.addUserApi(info)
+  await setUserApi(info.id)
+  global.app_event.webdavSyncChanged('settings')
+}
+
+const reconcileApiSourceSettings = (list: LX.UserApi.UserApiInfo[]) => {
+  const plan = planApiSourceReconcile({
+    list,
+    sources: ONLINE_SOURCES as unknown as string[],
+    state: {
+      currentApiSource: settingState.setting['common.apiSource'],
+      apiSourceBySource: settingState.setting['common.apiSourceBySource'] ?? {},
+    },
+  })
+
+  if (plan.nextApiSourceBySource) {
+    updateSetting({ 'common.apiSourceBySource': plan.nextApiSourceBySource })
+  }
+  if (plan.nextApiSource !== undefined) {
+    const { setApiSource } = require('./apiSource') as typeof import('./apiSource')
+    setApiSource(plan.nextApiSource)
+  }
+}
+
+export const removeUserApi = async (ids: string[]) => {
+  const removedIds = [...ids]
+  const list = await removeUserApiFromStore(ids)
+  for (const id of removedIds) destroyUserApi(id)
+  action.setUserApiList(list)
+  reconcileApiSourceSettings(list)
+  refreshUserApiRoutes()
+  global.app_event.webdavSyncChanged('settings')
+}
+
+export const setUserApiAllowShowUpdateAlert = async (id: string, enable: boolean) => {
+  await setUserApiAllowShowUpdateAlertFromStore(id, enable)
+  action.setUserApiAllowShowUpdateAlert(id, enable)
+}
+
+export const setUserApiIgnoredUpdate = async (id: string, signature: string | null) => {
+  await setUserApiIgnoredUpdateFromStore(id, signature)
+  action.setUserApiIgnoredUpdate(id, signature || undefined)
+  updateScriptInfo(id, { ignoredUpdateSignature: signature || undefined })
+}
+
+export const reorderUserApi = async (list: LX.UserApi.UserApiInfo[]) => {
+  const persisted = await setUserApiListFromStore(list)
+  action.setUserApiList(persisted)
+  global.app_event.webdavSyncChanged('settings')
+}
+
+export const overwriteUserApis = async (data: {
+  list: LX.UserApi.UserApiInfo[]
+  scripts: Record<string, string>
+}) => {
+  const allKeys = await getAllKeys()
+  const oldScriptKeys = allKeys.filter(
+    (key) => key.startsWith(storageDataPrefix.userApi) && key !== storageDataPrefix.userApi
+  )
+  const newScriptIds = new Set(Object.keys(data.scripts ?? {}))
+  const keysToRemove = oldScriptKeys.filter((key) => {
+    const scriptId = key.substring(storageDataPrefix.userApi.length)
+    return !newScriptIds.has(scriptId)
+  })
+  if (keysToRemove.length) await removeDataMultiple(keysToRemove)
+
+  const saveTasks: Array<[string, unknown]> = [[storageDataPrefix.userApi, data.list]]
+  for (const [id, script] of Object.entries(data.scripts ?? {})) {
+    saveTasks.push([`${storageDataPrefix.userApi}${id}`, script])
+  }
+  await saveDataMultiple(saveTasks)
+  replaceUserApiListCache(data.list)
+  destroyUserApi()
+  action.setUserApiList(data.list)
+  await Promise.allSettled(data.list.map((api) => setUserApi(api.id)))
+  reconcileApiSourceSettings(data.list)
+  global.app_event.webdavSyncChanged('settings')
+}
+
+export const log = {
+  r_info(..._params: unknown[]) {},
+  r_warn(...params: unknown[]) {
+    writeLog.warn('[UserAPI] ', ...params)
+  },
+  r_error(...params: unknown[]) {
+    writeLog.error('[UserAPI] ', ...params)
+  },
+  log(..._params: unknown[]) {},
+  info(..._params: unknown[]) {},
+  warn(...params: unknown[]) {
+    if (global.lx.isEnableLog && global.lx.isEnableAccountLog)
+      writeLog.warn('[UserAPI] ', ...params)
+  },
+  error(...params: unknown[]) {
+    writeLog.error('[UserAPI] ', ...params)
+  },
+}

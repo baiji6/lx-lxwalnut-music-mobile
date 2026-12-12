@@ -1,0 +1,44 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Animated } from 'react-native'
+
+export const DEFAULT_DURATION = 200
+
+export const useAnimateNumber = (
+  val: number,
+  duration = DEFAULT_DURATION,
+  useNativeDriver = true,
+  enabled = true
+) => {
+  const anim = useMemo(() => new Animated.Value(0), [val])
+  const [finished, setFinished] = useState(true)
+  const currentNumber = useRef(val)
+  const nextNumber = useMemo(() => val, [val])
+
+  const animNumber = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [currentNumber.current, nextNumber],
+  })
+
+  useEffect(() => {
+    if (!enabled) {
+      anim.setValue(1)
+      currentNumber.current = nextNumber
+      return
+    }
+    setFinished(false)
+    Animated.timing(anim, {
+      toValue: 1,
+      duration,
+      useNativeDriver,
+    }).start((finished) => {
+      if (!finished) return
+      // currentNumber.current = nextNumber
+      setFinished(true)
+    })
+    requestAnimationFrame(() => {
+      currentNumber.current = nextNumber
+    })
+  }, [nextNumber, enabled])
+
+  return [animNumber, finished] as const
+}
