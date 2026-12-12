@@ -381,13 +381,13 @@ export const getLyricInfo = async ({
     cachedLyricInfo = await getCachedLyricInfo(musicInfo)
     if (cachedLyricInfo) {
       const hasTranslation = !!(cachedLyricInfo.tlyric && cachedLyricInfo.tlyric.trim().length > 0)
-      // 汽水旧缓存只存了行级歌词，或者存的是没有强制标记的逐字歌词，命中后会一直
-      // 看不到逐字，这里强制回源一次；新缓存带 [lx:force-word] 或确认无逐字时正常命中。
-      const needsQsWordLyric =
-        musicInfo.source === 'qs' &&
+      // 汽水/JOOX 旧缓存只存了行级歌词，或者存的是没有强制标记的逐字歌词，命中后会
+      // 一直看不到逐字，这里强制回源一次；新缓存带 [lx:force-word] 或确认无逐字时正常命中。
+      const needsWordLyric =
+        (musicInfo.source === 'qs' || musicInfo.source === 'joox') &&
         cachedLyricInfo.lxlyric !== '' &&
         !cachedLyricInfo.lxlyric?.startsWith('[lx:force-word]')
-      if (!needsQsWordLyric && (hasTranslation || musicInfo.source !== 'tx')) {
+      if (!needsWordLyric && (hasTranslation || musicInfo.source !== 'tx')) {
         if (getLogFilter('lyric')) {
           console.log(
             `[LYRIC][parse] cache_hit | source=${musicInfo.source} id=${musicInfo.id} | ${musicInfo.name} - ${musicInfo.singer}`
