@@ -1,5 +1,6 @@
 import { httpFetch } from '../../request'
 import { formatPlayTime } from '../../index'
+import { simplify } from '@/utils/simplify-chinese-main'
 import { resolveUserApiAdapter } from '@/core/userApi'
 import { searchLog } from '@/utils/log'
 
@@ -134,7 +135,56 @@ const mapAppleSong = (song) => {
   }
 }
 
+const mapItunesSong = (row) => ({
+  songmid: String(row.trackId ?? ''),
+  id: String(row.trackId ?? ''),
+  name: simplify(String(row.trackName ?? '')),
+  singer: simplify(String(row.artistName ?? '')),
+  albumName: simplify(String(row.collectionName ?? '')),
+  duration: Number(row.trackTimeMillis) || 0,
+  img: String(row.artworkUrl100 ?? '').replace('100x100bb', '1000x1000bb'),
+  qualitys: DEFAULT_QUALITYS,
+})
+
+/** iTunes Search 兜底：无需 token，amp-api 401/超时也能出结果 */
+const searchItunes = async (keyword, page, limit) => {
+  const fetchLimit = Math.min(200, Math.max(limit * page, limit))
+  let lastError = null
+  for (const [country, lang] of [
+    ['tw', 'zh_cn'],
+    ['us', 'en_us'],
+  ]) {
+    try {
+      const url =
+        `https://itunes.apple.com/search?term=${encodeURIComponent(keyword)}` +
+        `&entity=song&media=music&limit=${fetchLimit}` +
+        `&country=${country}&lang=${lang}`
+      const body = await fetchText(url, { Accept: 'application/json', 'User-Agent': WEB_UA })
+      const root = JSON.parse(body)
+      const rows = Array.isArray(root?.results) ? root.results : []
+      const list = rows
+        .slice((page - 1) * limit, page * limit)
+        .map(mapItunesSong)
+        .filter((item) => item.songmid && item.name)
+      if (list.length) return list
+    } catch (err) {
+      lastError = err
+      log.warn(`am_itunes_fail country=${country} reason=${err?.message || 'unknown'}`)
+    }
+  }
+  if (lastError) throw lastError
+  return []
+}
+
 const searchApple = async (keyword, page, limit) => {
+  // 先用 iTunes Search：无 token、快、稳定，作为主搜索
+  try {
+    const itunesList = await searchItunes(keyword, page, limit)
+    if (itunesList.length) return itunesList
+  } catch (err) {
+    log.warn(`am_itunes_primary_fail reason=${err?.message || 'unknown'}`)
+  }
+
   const offset = Math.max(0, (page - 1) * limit)
   let lastError = null
   for (const storefront of STOREFRONTS) {
@@ -321,12 +371,19 @@ const am = {
 
     async search(keyword, page = 1, limit = DEFAULT_LIMIT) {
       const adapter = getAdapter()
-      let list
+      let list = []
       if (adapter?.search) {
-        const result = await adapter.search({ keyword, page, limit }).promise
-        list = normalizeList(result)
-      } else {
-        // 插件没有 search（当前 IKUN/聆澜都没有）时走内置 amp-api 搜索
+        try {
+          const result = await adapter.search({ keyword, page, limit }).promise
+          list = normalizeList(result)
+        } catch (err) {
+          log.warn(
+            `am_plugin_search_fail reason=${err?.message || 'unknown'} action=fallback_builtin`
+          )
+        }
+      }
+      if (!list.length) {
+        // 插件没有 search 或插件失败时，走内置 Apple 搜索（amp-api → iTunes 兜底）
         list = normalizeList(await searchApple(keyword, page, limit))
       }
       this.page = page
