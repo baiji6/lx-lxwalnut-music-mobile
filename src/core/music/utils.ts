@@ -623,7 +623,9 @@ export const getOnlineOtherSourceMusicUrl = async ({
   const enableCacheValidation = settingState.setting['player.enableCacheValidation']
 
   const cachedUrl = await getStoreMusicUrl(musicInfo, itemQuality)
-  if (cachedUrl && !isRefresh && enableCacheValidation) {
+  // AM 一律走本地解密缓存（getLinglanAmPlayUrl 内部命中缓存），
+  // 避免命中旧版本缓存下来的 https m3u8/m4p 导致无法播放。
+  if (musicInfo.source !== 'am' && cachedUrl && !isRefresh && enableCacheValidation) {
     return {
       url: cachedUrl,
       musicInfo,
@@ -1030,7 +1032,13 @@ const handleGetOnlineMusicUrlInner = async ({
   const debugCacheMode = settingState.setting['player.debugCacheMode']
 
   const cachedUrl = await getStoreMusicUrl(musicInfo, targetQuality)
-  if (cachedUrl && !isRefresh && enableCacheValidation && debugCacheMode !== 'force-expire') {
+  if (
+    musicInfo.source !== 'am' &&
+    cachedUrl &&
+    !isRefresh &&
+    enableCacheValidation &&
+    debugCacheMode !== 'force-expire'
+  ) {
     return {
       url: cachedUrl,
       musicInfo,

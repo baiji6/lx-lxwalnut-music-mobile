@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jni = { version = "0.21.1", default-features = false }
+alac = { version = "0.5.0", default-features = false }
+flacenc = { version = "0.5.1", default-features = false, features = ["par"] }
 
 [profile.release]
 opt-level = 3

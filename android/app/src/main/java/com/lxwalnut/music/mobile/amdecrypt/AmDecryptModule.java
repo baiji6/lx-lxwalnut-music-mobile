@@ -40,7 +40,26 @@ public class AmDecryptModule extends ReactContextBaseJavaModule {
   }
 
   @ReactMethod
-  public void decryptFmp4(
+  public void probeAmFile(String inputPath, Promise promise) {
+    if (!NATIVE_LOADED) {
+      promise.reject("E_AM_NATIVE", "native amdecrypt library is not available in this build");
+      return;
+    }
+    new Thread(
+            () -> {
+              try {
+                String codec = nativeProbeAmFile(inputPath);
+                promise.resolve(codec == null ? "" : codec);
+              } catch (Throwable e) {
+                promise.reject("E_AM_PROBE", e);
+              }
+            },
+            "am-probe")
+        .start();
+  }
+
+  @ReactMethod
+  public void processAmFile(
       String inputPath, String outputPath, String prefetchJson, String songJson, Promise promise) {
     if (!NATIVE_LOADED) {
       promise.reject("E_AM_NATIVE", "native amdecrypt library is not available in this build");
@@ -54,17 +73,17 @@ public class AmDecryptModule extends ReactContextBaseJavaModule {
             () -> {
               try {
                 long started = System.currentTimeMillis();
-                int code = nativeDecryptFmp4(inputPath, outputPath, prefetchJson, songJson);
+                int code = nativeProcessAmFile(inputPath, outputPath, prefetchJson, songJson);
                 if (code == 0) {
-                  Log.i(TAG, "decrypt ok cost=" + (System.currentTimeMillis() - started) + "ms");
+                  Log.i(TAG, "process ok cost=" + (System.currentTimeMillis() - started) + "ms");
                   promise.resolve(outputPath);
                 } else {
                   String error = nativeGetLastError();
-                  Log.e(TAG, "decrypt failed code=" + code + " error=" + error);
+                  Log.e(TAG, "process failed code=" + code + " error=" + error);
                   promise.reject("E_AM_DECRYPT", error == null ? ("code " + code) : error);
                 }
               } catch (Throwable e) {
-                Log.e(TAG, "decrypt exception", e);
+                Log.e(TAG, "process exception", e);
                 promise.reject("E_AM_DECRYPT", e);
               }
             },
@@ -72,7 +91,9 @@ public class AmDecryptModule extends ReactContextBaseJavaModule {
         .start();
   }
 
-  private static native int nativeDecryptFmp4(
+  private static native String nativeProbeAmFile(String inputPath);
+
+  private static native int nativeProcessAmFile(
       String inputPath, String outputPath, String prefetchJson, String songJson);
 
   private static native String nativeGetLastError();

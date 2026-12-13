@@ -11,6 +11,7 @@ mod decrypt;
 mod defrag;
 mod errors;
 mod pool;
+mod progressive;
 mod rounds;
 mod rounds_gen;
 mod template;
@@ -18,4 +19,5 @@ mod template;
 pub mod jni;
 
 pub use decrypt::decrypt_to_progressive;
+pub use progressive::{alac_to_flac, probe_codec, sanitize_progressive};
 pub use template::template_from_json;
