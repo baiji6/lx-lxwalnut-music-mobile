@@ -31,6 +31,7 @@ const defaultSetting: LX.AppSetting = {
   'common.localMusic.blockEnabled': false,
   'common.wy_cookie': '',
   'common.wy_serpapi_key': '',
+  'common.linglanApiKey': '',
   'common.tx_cookie': '',
   'common.kg_cookie': '',
   'common.xiaomusic_last_url': '',

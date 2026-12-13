@@ -29,6 +29,7 @@ import { restoreListBackupSafely } from './listBackupCompat'
 const BACKUP_COOKIE_KEYS: Array<keyof LX.AppSetting> = [
   'common.wy_cookie',
   'common.wy_serpapi_key',
+  'common.linglanApiKey',
   'common.tx_cookie',
   'common.kg_cookie',
   'common.xiaomi_cookie',
@@ -44,6 +45,7 @@ const BACKUP_WEBDAV_KEYS: Array<keyof LX.AppSetting> = [
 const SENSITIVE_SETTING_KEYS: Array<keyof LX.AppSetting> = [
   'common.wy_cookie',
   'common.wy_serpapi_key',
+  'common.linglanApiKey',
   'sync.webdav.password',
 ]
 

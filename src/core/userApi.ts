@@ -15,6 +15,7 @@ import { storageDataPrefix } from '@/config/constant'
 import settingState from '@/store/setting/state'
 import { updateSetting } from './common'
 import { planApiSourceReconcile } from './apiSourceReconcile'
+import { getLinglanApiKey, LINGLAN_AM_QUALITYS } from './linglanApi'
 
 export type UserApiAmMeta = {
   keyEndpoint?: string
@@ -134,6 +135,9 @@ export const refreshUserApiRoutes = () => {
   }
   // qs 即使没有插件也要有音质表，否则 qs 歌曲存进列表后会显示成“不支持”
   if (!qualityList.qs) qualityList.qs = ['320k', '128k']
+  // 聆澜 API Key 配置后，AM 由 App 内置取流，音质表一次性给全；
+  // 未配置时回退到插件提供的 am 音质表。
+  if (getLinglanApiKey()) qualityList.am = [...LINGLAN_AM_QUALITYS]
 
   global.lx.apis = apis as unknown as typeof global.lx.apis
   global.lx.qualityList = qualityList
