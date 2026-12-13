@@ -53,7 +53,12 @@ jobs:
           NDK_VERSION=26.1.10909125
           if [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
             SDKMANAGER=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
-            yes | "$SDKMANAGER" "ndk;$NDK_VERSION" > /dev/null
+            # `yes | sdkmanager` makes pipefail trip on yes' SIGPIPE; the install itself is fine.
+            (yes 2>/dev/null || true) | "$SDKMANAGER" "ndk;$NDK_VERSION" > /dev/null || true
+          fi
+          if [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+            echo "NDK $NDK_VERSION is not available" >&2
+            exit 1
           fi
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
