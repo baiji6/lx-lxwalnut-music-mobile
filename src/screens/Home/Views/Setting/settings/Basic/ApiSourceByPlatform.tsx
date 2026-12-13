@@ -8,9 +8,9 @@ import { updateSetting } from '@/core/common'
 import { refreshUserApiRoutes, setUserApi } from '@/core/userApi'
 import { useI18n } from '@/lang'
 
-type PluginSource = LX.OnlineSource | 'qs'
+type PluginSource = LX.OnlineSource | 'qs' | 'joox' | 'am'
 
-const SOURCES: PluginSource[] = ['kw', 'kg', 'tx', 'wy', 'mg', 'qs']
+const SOURCES: PluginSource[] = ['kw', 'kg', 'tx', 'wy', 'mg', 'qs', 'am']
 
 export default memo(() => {
   const t = useI18n()

@@ -10,6 +10,7 @@ export const ONLINE_PLATFORMS: LX.OnlinePlatformId[] = [
   'mg',
   'qs',
   'joox',
+  'am',
   'bilibili',
 ]
 
@@ -23,13 +24,14 @@ export const PLATFORM_MODULES: Record<LX.OnlinePlatformId, LX.OnlineModuleKey[]>
   qs: ['search'],
   // JOOX 只有搜索 + 取流 + 歌词/封面，没有歌单 / 排行榜 / 推荐流
   joox: ['search'],
+  // Apple Music 完全由插件提供搜索/取流/歌词/封面
+  am: ['search'],
   bilibili: ['search'],
 }
 
 export const isOnlinePlatformVisible = (source: string, module: LX.OnlineModuleKey): boolean => {
   const map = (settingState.setting as any)?.['online.platformVisibility'] as
-    | LX.OnlinePlatformVisibility
-    | undefined
+    LX.OnlinePlatformVisibility | undefined
   return map?.[source as LX.OnlineSource]?.[module] !== false
 }
 

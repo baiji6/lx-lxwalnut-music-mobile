@@ -6,7 +6,7 @@ declare global {
     type AddMusicLocationType = 'top' | 'bottom'
     type DownloadFileNameFormat = '歌名 - 歌手' | '歌手 - 歌名' | '歌名'
     type OnlineModuleKey = 'home' | 'songlist' | 'leaderboard' | 'search'
-    type OnlinePlatformId = OnlineSource | 'bilibili' | 'qs' | 'joox'
+    type OnlinePlatformId = OnlineSource | 'bilibili' | 'qs' | 'joox' | 'am'
     type OnlinePlatformVisibility = Partial<
       Record<OnlinePlatformId, Partial<Record<OnlineModuleKey, boolean>>>
     >
@@ -45,8 +45,8 @@ declare global {
        */
       'common.apiSource': string
       'common.apiSourceMode': 'global' | 'platform'
-      // qs 也能单独固定插件（插件取流），所以这里不只 LX.OnlineSource
-      'common.apiSourceBySource': Partial<Record<LX.OnlineSource | 'qs', string>>
+      // qs/joox/am 也能单独固定插件（插件取流），所以这里不只 LX.OnlineSource
+      'common.apiSourceBySource': Partial<Record<LX.OnlineSource | 'qs' | 'joox' | 'am', string>>
 
       'common.shareType': 'system' | 'clipboard'
 

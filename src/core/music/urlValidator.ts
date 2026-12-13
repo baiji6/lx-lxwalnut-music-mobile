@@ -292,6 +292,12 @@ export const validateAudioUrl = async (
     return { valid: true, actualQuality: requestedQuality }
   }
 
+  if (source === 'am') {
+    // Apple Music 由插件返回 HLS/签名地址，远端 HEAD 探测无意义且容易误判
+    logger('Apple Music 插件源，跳过验证')
+    return { valid: true, actualQuality: requestedQuality }
+  }
+
   if (source === 'qs') {
     // 汽水由内置接口或插件给出可播地址（插件代理链甚至不支持 HEAD），
     // 远端探测既慢又容易误判，直接放行，播放失败时再走换源/刷新逻辑
