@@ -46,15 +46,10 @@ const parseJwt = (token) => {
 }
 
 const isWebPlayToken = (jwt) => {
-  if (!jwt?.header || !jwt?.payload) return false
+  if (!jwt?.payload) return false
   const now = Math.floor(Date.now() / 1000)
   return (
-    jwt.header.kid === 'WebPlayKid' &&
-    jwt.payload.iss === 'AMPWebPlay' &&
-    jwt.header.alg === 'ES256' &&
-    typeof jwt.payload.iat === 'number' &&
-    typeof jwt.payload.exp === 'number' &&
-    jwt.payload.exp > now
+    jwt.payload.iss === 'AMPWebPlay' && typeof jwt.payload.exp === 'number' && jwt.payload.exp > now
   )
 }
 
@@ -68,40 +63,35 @@ const fetchText = async (url, headers) => {
 }
 
 /**
- * Web 端 developer token 是嵌在首页 index js 里的 JWT（kid=WebPlayKid, iss=AMPWebPlay）。
+ * Web 端 developer token 藏在 storefront 的 browse 页 index js 里（iss=AMPWebPlay）。
  * amp-api 的搜索只需要这个 token，不需要用户登录。
  */
-const getDeveloperToken = async () => {
+const getDeveloperToken = async (storefront) => {
   if (developerToken && developerTokenExp > Date.now() + 60000) return developerToken
   if (tokenPromise) return tokenPromise
 
   tokenPromise = (async () => {
-    const html = await fetchText('https://music.apple.com', {
+    const html = await fetchText(`https://music.apple.com/${storefront}/browse`, {
       'User-Agent': WEB_UA,
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      Accept: 'text/html,application/javascript,*/*',
     })
-    const matched =
-      /\/assets\/index-legacy[~-][^"']+\.js/.exec(html) ||
-      /\/assets\/index[~-][^"']+\.js/.exec(html) ||
-      /\/assets\/index~[^"']+\.js/.exec(html)
-    if (!matched) throw new Error('Apple 首页未找到 index js')
-    const js = await fetchText(`https://music.apple.com${matched[0]}`, {
+    const matched = /<script\b[^>]*\bsrc=["'](\/assets\/index[^"'\s?#]+\.js)["']/i.exec(html)
+    if (!matched) throw new Error('Apple browse 页未找到 index js')
+    const js = await fetchText(`https://music.apple.com${matched[1]}`, {
       'User-Agent': WEB_UA,
-      Accept: '*/*',
-      Referer: 'https://music.apple.com/',
+      Accept: 'text/html,application/javascript,*/*',
     })
-    const regex = /(?:^|[^A-Za-z0-9_-])([A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,})(?![A-Za-z0-9_-])/g
+    const tokens = js.match(/eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g) ?? []
     let best = null
-    let match
-    while ((match = regex.exec(js)) !== null) {
-      const jwt = parseJwt(match[1])
+    for (const token of tokens) {
+      const jwt = parseJwt(token)
       if (!isWebPlayToken(jwt)) continue
       if (!best || jwt.payload.exp > best.payload.exp) best = jwt
     }
     if (!best) throw new Error('Apple developer token 未找到')
     developerToken = best.token
     developerTokenExp = best.payload.exp * 1000
-    log.info(`am_token_ok exp=${best.payload.exp}`)
+    log.info(`am_token_ok storefront=${storefront} exp=${best.payload.exp}`)
     return developerToken
   })().finally(() => {
     tokenPromise = null
@@ -109,8 +99,8 @@ const getDeveloperToken = async () => {
   return tokenPromise
 }
 
-const appleGet = async (url) => {
-  const token = await getDeveloperToken()
+const appleGet = async (url, storefront) => {
+  const token = await getDeveloperToken(storefront)
   const body = await fetchText(url, {
     Authorization: `Bearer ${token}`,
     Origin: 'https://music.apple.com',
@@ -154,8 +144,8 @@ const searchApple = async (keyword, page, limit) => {
         `?term=${encodeURIComponent(keyword)}` +
         `&types=songs&limit=${encodeURIComponent(limit)}` +
         `&offset=${encodeURIComponent(offset)}` +
-        `&l=${encodeURIComponent(LANGUAGE)}&platform=web&format[resources]=map`
-      const root = await appleGet(url)
+        `&l=${encodeURIComponent(LANGUAGE)}&platform=web`
+      const root = await appleGet(url, storefront)
       const data = root?.results?.songs?.data ?? []
       const resources = root?.resources?.songs ?? {}
       const list = data
@@ -295,7 +285,10 @@ const getThirdPartyLyric = async (songmid) => {
       }))
       .filter((word) => word.text)
     if (words.length) {
-      const text = words.map((w) => w.text).join('').trim()
+      const text = words
+        .map((w) => w.text)
+        .join('')
+        .trim()
       if (!text) continue
       lyricLines.push(`[${formatMs(start)}]${text}`)
       wordLines.push(
