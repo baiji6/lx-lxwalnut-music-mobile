@@ -7,6 +7,7 @@ import playerState from '@/store/player/state'
 import playerAction from '@/store/player/action'
 import { setStatusText } from '@/core/player/playStatus'
 import { fetchActualQualities } from '@/utils/musicSdk/qs/musicDetail.js'
+import { fetchActualQualities as fetchJooxActualQualities } from '@/utils/musicSdk/joox/musicDetail.js'
 
 export interface QualitySelectPopupType {
   show: () => void
@@ -60,7 +61,7 @@ export default forwardRef<QualitySelectPopupType, { compact?: boolean }>(
   ({ compact = false }, ref) => {
     const [visible, setVisible] = useState(false)
     const [selectedQuality, setSelectedQuality] = useState<LX.Quality>(playerState.playQuality)
-    // 汽水的档位以网关实际拥有的为准（歌曲没有的档位不显示），异步查到后覆盖渲染
+    // 汽水/JOOX 的档位以网关实际拥有的为准（歌曲没有的档位不显示），异步查到后覆盖渲染
     const [qsQualities, setQsQualities] = useState<Record<string, { size?: string }> | null>(null)
     const modalRef = useRef<ModalType>(null)
 
@@ -68,9 +69,11 @@ export default forwardRef<QualitySelectPopupType, { compact?: boolean }>(
       show() {
         setSelectedQuality(playerState.playQuality)
         const info = playerState.playMusicInfo.musicInfo
-        if (info?.source === 'qs') {
+        if (info?.source === 'qs' || info?.source === 'joox') {
           setQsQualities(null)
-          void fetchActualQualities(info as LX.Music.MusicInfoOnline).then((actual) => {
+          const fetchActual =
+            info.source === 'joox' ? fetchJooxActualQualities : fetchActualQualities
+          void fetchActual(info as LX.Music.MusicInfoOnline).then((actual) => {
             if (actual) setQsQualities(actual)
           })
         } else {
@@ -107,14 +110,14 @@ export default forwardRef<QualitySelectPopupType, { compact?: boolean }>(
     }, [])
 
     const musicInfo = playerState.playMusicInfo.musicInfo
-    const isQs = musicInfo?.source === 'qs'
-    // 汽水：优先用网关查到的实际档位（歌曲没有的档位不展示）；
+    const isQs = musicInfo?.source === 'qs' || musicInfo?.source === 'joox'
+    // 汽水/JOOX：优先用网关查到的实际档位（歌曲没有的档位不展示）；
     // 查询中/失败时回退到 meta._qualitys，保证弹窗始终可用。
     const qualitySource: Record<string, { size?: number | string | null }> | undefined =
       isQs && qsQualities
         ? qsQualities
-        : (musicInfo?.meta?._qualitys as Record<string, { size?: number | string | null }>) ??
-          undefined
+        : ((musicInfo?.meta?._qualitys as Record<string, { size?: number | string | null }>) ??
+          undefined)
     const availableQualities: QualityItem[] = qualitySource
       ? [...QUALITY_RANK]
           .reverse()

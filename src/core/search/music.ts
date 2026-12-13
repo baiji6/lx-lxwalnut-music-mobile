@@ -5,10 +5,13 @@ import { searchLog } from '@/utils/log'
 import { getMusicQualityInfo as wyGetMusicQualityInfo } from '@/utils/musicSdk/wy/quality_detail'
 import { getBatchMusicQualityInfo as txGetBatchMusicQualityInfo } from '@/utils/musicSdk/tx/quality_detail'
 import { fetchActualQualities as qsFetchActualQualities } from '@/utils/musicSdk/qs/musicDetail.js'
+import { fetchActualQualities as jooxFetchActualQualities } from '@/utils/musicSdk/joox/musicDetail.js'
 import { isSearchPlatformEnabled } from '@/core/onlineVisibility'
 
 // 汽水搜索列表的档位展示顺序（与下载弹窗 fetchActualQualities 同源）
 const QS_QUALITY_ORDER = ['master', 'atmos', 'hires', 'flac', '320k', '128k']
+// JOOX 档位顺序与 joox/musicDetail.js 的 JOOX_QUALITY_ORDER 保持一致
+const JOOX_QUALITY_ORDER = ['master', 'atmos', 'hires', 'flac', '320k', '128k']
 
 const log = searchLog
 
@@ -162,6 +165,58 @@ const supplementQuality = async (
         )
         for (const { item, actual } of batchResults) applyActual(item, actual)
       }
+    } else if (source === 'joox') {
+      // JOOX 搜索接口不返回体积与逐首档位，这里用 music_express 的 Range 请求
+      // 探测真实大小并「重建」档位：歌曲没有的档位不展示，避免列表里出现
+      // 一个不存在的大体积标签。探测失败的档位同样不展示。
+      // 每首 1 次歌曲页 + 6 个档位的 express/探测，有界并发避免把接口打限流。
+      const applyActual = (
+        item: LX.Music.MusicInfoOnline,
+        actual: Awaited<ReturnType<typeof jooxFetchActualQualities>>
+      ) => {
+        if (!actual || !Object.keys(actual).length) return
+        const meta = item.meta
+        if (!meta) return
+
+        const _qualitys: Record<string, { size: string | null }> = {}
+        const qualitys: LX.Music.MusicQualityType[] = []
+        for (const type of JOOX_QUALITY_ORDER) {
+          const qInfo = (actual as Record<string, { size?: string }>)[type]
+          if (!qInfo) continue
+          _qualitys[type] = { size: qInfo.size ?? null }
+          qualitys.push({ type: type as LX.Quality, size: qInfo.size ?? null })
+        }
+        if (!qualitys.length) return
+
+        // 与汽水同样必须换新对象引用，否则列表 memo 不会重渲染
+        const newItem = {
+          ...item,
+          meta: {
+            ...meta,
+            _qualitys: _qualitys as LX.Music.MusicInfoOnline['meta']['_qualitys'],
+            qualitys,
+          },
+        } as LX.Music.MusicInfoOnline
+
+        for (const listInfo of Object.values(searchMusicState.listInfos)) {
+          const index = listInfo.list.indexOf(item)
+          if (index > -1) listInfo.list[index] = newItem
+        }
+        global.app_event.musicInfoUpdate(newItem)
+      }
+
+      const CONCURRENCY = 4
+      for (let i = 0; i < list.length; i += CONCURRENCY) {
+        const batch = list.slice(i, i + CONCURRENCY)
+        const batchResults = await Promise.all(
+          batch.map((item) =>
+            jooxFetchActualQualities(item)
+              .then((actual) => ({ item, actual }))
+              .catch(() => ({ item, actual: null }))
+          )
+        )
+        for (const { item, actual } of batchResults) applyActual(item, actual)
+      }
     }
   } catch {
     log.warn(`quality_supplement_failed source=${source} reason=unknown action=skip`)
@@ -222,7 +277,7 @@ export const search = async (
       setSource(sourceId)
 
       const finalList = setListInfo(results, page, text)
-      for (const source of ['wy', 'tx', 'qs'] as const) {
+      for (const source of ['wy', 'tx', 'qs', 'joox'] as const) {
         const sourceList = finalList.filter((item) => item.source === source)
         if (sourceList.length) void supplementQuality(sourceList, source)
       }

@@ -45,8 +45,9 @@ export type UserApiAdapter = {
  *
  * 汽水音乐（qs）比较特殊：它本身有内置取流实现，插件只是可选加速/补全，
  * 所以 qs 允许出现在插件源列表里，但调用方必须保留内置回退。
+ * joox 不参与「按平台固定插件」（它只有内置实现），按字符串宽松取值即可。
  */
-export type UserApiSource = LX.OnlineSource | 'qs'
+export type UserApiSource = LX.OnlineSource | 'qs' | 'joox'
 
 export type UserApiRuntimeApis = Partial<Record<UserApiSource, UserApiAdapter>>
 
@@ -144,8 +145,8 @@ export const waitUserApiSourceReady = async (
 ): Promise<boolean> => {
   // 哔哩哔哩没有插件概念，内置实现直接取流
   if ((source as string) === 'bilibili') return true
-  // 汽水有内置取流兜底：插件没就绪/初始化失败时可以退回内置实现，不能拦播放
-  const hasBuiltinFallback = source === 'qs'
+  // 汽水/JOOX 有内置取流兜底：插件没就绪/初始化失败时可以退回内置实现，不能拦播放
+  const hasBuiltinFallback = source === 'qs' || (source as string) === 'joox'
   if (!/^user_api/.test(getConfiguredUserApiId(source))) return true
   const resolved = resolveUserApiAdapter(source)
   if (resolved.adapter) return true
