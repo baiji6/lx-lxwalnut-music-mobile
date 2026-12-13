@@ -1,7 +1,10 @@
-//! Host-side smoke test: decrypt a downloaded Apple Music fMP4 with two
-//! key-server responses.
+//! Host-side smoke test.
 //!
-//! Usage: cargo run --release --example verify -- <in.mp4> <out.mp4> <prefetch.json> <song.json>
+//! Usage:
+//!   verify <in> <out> [prefetch.json song.json]
+//!
+//! Without templates it handles progressive files (sanitize `drms`, ALAC->FLAC);
+//! with templates it decrypts a fragmented MP4.
 
 use std::fs;
 
@@ -97,22 +100,43 @@ fn flat_template(path: &str) -> String {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() != 5 {
-        eprintln!("usage: verify <in.mp4> <out.mp4> <prefetch.json> <song.json>");
+    if args.len() == 3 && args[1] == "--probe" {
+        let data = fs::read(&args[2]).expect("read input");
+        println!("{}", amdecrypt::probe_codec(&data).expect("probe"));
+        return;
+    }
+    if args.len() != 3 && args.len() != 5 {
+        eprintln!("usage: verify <in> <out> [prefetch.json song.json]");
         std::process::exit(2);
     }
-    let prefetch = amdecrypt::template_from_json(&flat_template(&args[3]))
-        .expect("prefetch template should parse");
-    let song = amdecrypt::template_from_json(&flat_template(&args[4])).expect("song template");
-
-    let mut data = fs::read(&args[1]).expect("read input");
     let started = std::time::Instant::now();
-    let mp4 = amdecrypt::decrypt_to_progressive(&mut data, &prefetch, &song).expect("decrypt");
-    fs::write(&args[2], &mp4).expect("write output");
-    println!(
-        "ok input={} output={} elapsed={}ms",
-        args[1],
-        mp4.len(),
-        started.elapsed().as_millis()
-    );
+    let mut data = fs::read(&args[1]).expect("read input");
+
+    if args.len() == 5 {
+        let prefetch =
+            amdecrypt::template_from_json(&flat_template(&args[3])).expect("prefetch template");
+        let song = amdecrypt::template_from_json(&flat_template(&args[4])).expect("song template");
+        let mp4 = amdecrypt::decrypt_to_progressive(&mut data, &prefetch, &song).expect("decrypt");
+        let codec = amdecrypt::probe_codec(&mp4).expect("probe");
+        if codec == "alac" {
+            let flac = amdecrypt::alac_to_flac(&mp4).expect("alac->flac");
+            fs::write(&args[2], &flac).expect("write");
+            println!("ok fragmented alac->flac bytes={} elapsed={}ms", flac.len(), started.elapsed().as_millis());
+        } else {
+            fs::write(&args[2], &mp4).expect("write");
+            println!("ok fragmented codec={codec} bytes={} elapsed={}ms", mp4.len(), started.elapsed().as_millis());
+        }
+        return;
+    }
+
+    let codec = amdecrypt::probe_codec(&data).expect("probe");
+    if codec == "alac" {
+        let flac = amdecrypt::alac_to_flac(&data).expect("alac->flac");
+        fs::write(&args[2], &flac).expect("write");
+        println!("ok progressive alac->flac bytes={} elapsed={}ms", flac.len(), started.elapsed().as_millis());
+    } else {
+        let codec = amdecrypt::sanitize_progressive(&mut data).expect("sanitize");
+        fs::write(&args[2], &data).expect("write");
+        println!("ok progressive codec={codec} bytes={} elapsed={}ms", data.len(), started.elapsed().as_millis());
+    }
 }

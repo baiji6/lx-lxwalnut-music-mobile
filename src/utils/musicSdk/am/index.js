@@ -1,8 +1,9 @@
 import { httpFetch } from '../../request'
 import { formatPlayTime } from '../../index'
+import he from 'he'
 import { simplify } from '@/utils/simplify-chinese-main'
 import { resolveUserApiAdapter } from '@/core/userApi'
-import { getLinglanApiKey, getLinglanAmPlayUrl, LINGLAN_AM_QUALITYS } from '@/core/linglanApi'
+import { getLinglanAmPlayUrl, LINGLAN_AM_QUALITYS } from '@/core/linglanApi'
 import { searchLog } from '@/utils/log'
 
 const log = searchLog
@@ -214,11 +215,7 @@ const searchApple = async (keyword, page, limit) => {
   return []
 }
 
-const getQualitys = () => {
-  if (getLinglanApiKey()) return [...LINGLAN_AM_QUALITYS]
-  const list = global.lx?.qualityList?.am
-  return Array.isArray(list) && list.length ? list : DEFAULT_QUALITYS
-}
+const getQualitys = () => [...LINGLAN_AM_QUALITYS]
 
 const pickQualitys = (item) => {
   if (item?.types?.length) return item.types.map((type) => type?.type ?? type)
@@ -295,13 +292,6 @@ const normalizeList = (data) => {
 
 const getAdapter = () => resolveUserApiAdapter('am').adapter
 
-const requireAdapter = (action) => {
-  const adapter = getAdapter()
-  if (!adapter) throw new Error('AM 取流需要安装并启用支持 am 的插件')
-  if (!adapter[action]) throw new Error(`AM 插件不支持 ${action}`)
-  return adapter
-}
-
 const formatMs = (ms) => {
   const value = Math.max(0, Math.round(Number(ms) || 0))
   const m = String(Math.floor(value / 60000)).padStart(2, '0')
@@ -310,7 +300,84 @@ const formatMs = (ms) => {
   return `${m}:${s}.${f}`
 }
 
-/** 第三方歌词（lyrics.paxsenix.org）：返回 LRC + 逐字 */
+const stripXmlTags = (text) => String(text ?? '').replace(/<[^>]*>/g, '')
+
+const parseTtmlTime = (value) => {
+  const text = String(value ?? '').trim()
+  if (!text) return null
+  const parts = text.split(':').map(Number)
+  if (parts.some((n) => !Number.isFinite(n))) return null
+  if (parts.length === 3) return Math.round((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000)
+  if (parts.length === 2) return Math.round((parts[0] * 60 + parts[1]) * 1000)
+  return Math.round(parts[0] * 1000)
+}
+
+const ttmlAttr = (attrs, name) => {
+  const matched = new RegExp(`${name}\\s*=\\s*"([^"]*)"`).exec(attrs)
+  return matched ? matched[1] : ''
+}
+
+/** 解析 AMLL TTML DB 的 TTML，生成逐字歌词（并转简体） */
+const parseAmllTtml = (xml) => {
+  const lyricLines = []
+  const wordLines = []
+  const pRe = /<p\b([^>]*)>([\s\S]*?)<\/p>/g
+  let matched
+  while ((matched = pRe.exec(xml))) {
+    const attrs = matched[1]
+    const inner = matched[2]
+    const lineStart = parseTtmlTime(ttmlAttr(attrs, 'begin')) ?? 0
+    const lineEnd = parseTtmlTime(ttmlAttr(attrs, 'end')) ?? lineStart
+    const words = []
+    const spanRe = /<span\b([^>]*)>([\s\S]*?)<\/span>/g
+    let span
+    while ((span = spanRe.exec(inner))) {
+      const text = simplify(he.decode(stripXmlTags(span[2]))).trim()
+      if (!text) continue
+      const begin = parseTtmlTime(ttmlAttr(span[1], 'begin')) ?? lineStart
+      const end = parseTtmlTime(ttmlAttr(span[1], 'end')) ?? begin
+      words.push({ start: begin, end, text })
+    }
+    if (!words.length) {
+      const text = simplify(
+        he.decode(stripXmlTags(inner.replace(/<br\s*\/?>/gi, ' ')))
+      ).trim()
+      if (!text) continue
+      words.push({ start: lineStart, end: lineEnd, text })
+    }
+    const lineText = words.map((word) => word.text).join('')
+    if (!lineText.trim()) continue
+    lyricLines.push(`[${formatMs(lineStart)}]${lineText}`)
+    wordLines.push(
+      `[${formatMs(lineStart)}]${words
+        .map(
+          (word) =>
+            `<${Math.max(0, word.start - lineStart)},${Math.max(1, word.end - word.start)}>${word.text}`
+        )
+        .join('')}`
+    )
+  }
+  if (!lyricLines.length) return null
+  return {
+    ...EMPTY_LYRIC,
+    lyric: lyricLines.join('\n'),
+    lxlyric: `[lx:force-word]\n${wordLines.join('\n')}`,
+  }
+}
+
+/** Apple Music 逐字歌词：AMLL TTML DB（社区 TTML，带逐字时间轴） */
+const getAmllLyric = async (songmid) => {
+  const url = `https://amll-ttml-db.stevexmh.net/am/${encodeURIComponent(songmid)}`
+  const { body, statusCode } = await httpFetch(url, {
+    headers: { Accept: 'text/plain', 'User-Agent': WEB_UA },
+    timeout: 20000,
+    skipBusinessCheck: true,
+  }).promise
+  if (statusCode !== 200 || typeof body !== 'string' || !body.includes('<tt')) return null
+  return parseAmllTtml(body)
+}
+
+/** 兜底：Lyrically API（逐字 JSON / LRC），统一转简体 */
 const getThirdPartyLyric = async (songmid) => {
   const url = `https://lyrics.paxsenix.org/apple-music/lyrics?id=${encodeURIComponent(songmid)}&ttml=false`
   const body = await fetchText(url, {
@@ -319,8 +386,10 @@ const getThirdPartyLyric = async (songmid) => {
   })
   const root = JSON.parse(body)
 
+  if (root?.error) return null
+
   if (typeof root?.lrc === 'string' && root.lrc.trim()) {
-    return { ...EMPTY_LYRIC, lyric: root.lrc.trim() }
+    return { ...EMPTY_LYRIC, lyric: simplify(root.lrc.trim()) }
   }
 
   const content = Array.isArray(root?.content) ? root.content : []
@@ -334,7 +403,7 @@ const getThirdPartyLyric = async (songmid) => {
       .map((word) => ({
         start: Number(word?.timestamp) || start,
         end: Number(word?.endtime) || end,
-        text: String(word?.text ?? ''),
+        text: simplify(String(word?.text ?? '')),
       }))
       .filter((word) => word.text)
     if (words.length) {
@@ -353,16 +422,29 @@ const getThirdPartyLyric = async (songmid) => {
           .join('')}`
       )
     } else {
-      const text = String(line?.plain ?? '').trim()
+      const text = simplify(String(line?.plain ?? '')).trim()
       if (text) lyricLines.push(`[${formatMs(start)}]${text}`)
     }
   }
+  if (!lyricLines.length) return null
   return {
+    ...EMPTY_LYRIC,
     lyric: lyricLines.join('\n'),
-    tlyric: '',
-    rlyric: '',
     lxlyric: wordLines.length ? `[lx:force-word]\n${wordLines.join('\n')}` : '',
   }
+}
+
+const getAmLyric = async (songmid) => {
+  const amll = await getAmllLyric(songmid).catch((err) => {
+    log.warn(`am_lyric_amll_fail id=${songmid} reason=${err?.message || 'unknown'}`)
+    return null
+  })
+  if (amll?.lyric) return amll
+  const fallback = await getThirdPartyLyric(songmid).catch((err) => {
+    log.warn(`am_lyric_lyrically_fail id=${songmid} reason=${err?.message || 'unknown'}`)
+    return null
+  })
+  return fallback?.lyric ? fallback : { ...EMPTY_LYRIC }
 }
 
 const am = {
@@ -405,56 +487,23 @@ const am = {
   },
 
   getMusicUrl(songInfo, type) {
-    // 配置了聆澜 API Key 时，AM 取流直接走内置接口，不再依赖 am 插件。
-    if (getLinglanApiKey()) {
-      return {
-        canceleFn() {},
-        promise: getLinglanAmPlayUrl(songInfo, type)
-          .then((result) => ({
-            type: result.type,
-            url: result.url,
-            isQualityFallback: false,
-            amMeta: result.amMeta,
-          }))
-          .catch((err) => {
-            const adapter = getAdapter()
-            if (!adapter?.getMusicUrl) throw err
-            log.warn(`am_linglan_fail reason=${err?.message || 'unknown'} action=fallback_plugin`)
-            return adapter.getMusicUrl(songInfo, type).promise
-          }),
-      }
+    // AM 取流只走内置的聆澜接口，不再回退到 user_api 插件。
+    return {
+      canceleFn() {},
+      promise: getLinglanAmPlayUrl(songInfo, type).then((result) => ({
+        type: result.type,
+        url: result.url,
+        isQualityFallback: false,
+        amMeta: result.amMeta,
+      })),
     }
-    const adapter = requireAdapter('getMusicUrl')
-    return adapter.getMusicUrl(songInfo, type)
   },
 
   getLyric(songInfo) {
-    const adapter = getAdapter()
-    if (adapter?.getLyric) {
-      const request = adapter.getLyric(songInfo)
-      request.promise = Promise.resolve(request.promise).then((data) => {
-        if (typeof data === 'string') return { ...EMPTY_LYRIC, lyric: data }
-        if (data && typeof data === 'object') {
-          return {
-            lyric: typeof data.lyric === 'string' ? data.lyric : '',
-            tlyric: typeof data.tlyric === 'string' ? data.tlyric : '',
-            rlyric: typeof data.rlyric === 'string' ? data.rlyric : '',
-            lxlyric: typeof data.lxlyric === 'string' ? data.lxlyric : '',
-          }
-        }
-        return { ...EMPTY_LYRIC }
-      })
-      return request
-    }
-
+    // 歌词也由内置链路提供（AMLL TTML DB 逐字 + Lyrically 兜底），不依赖插件。
     const songmid = String(songInfo?.songmid ?? songInfo?.id ?? '').trim()
     return {
-      promise: songmid
-        ? getThirdPartyLyric(songmid).catch((err) => {
-            log.warn(`am_lyric_fail id=${songmid} reason=${err?.message || 'unknown'}`)
-            return { ...EMPTY_LYRIC }
-          })
-        : Promise.resolve({ ...EMPTY_LYRIC }),
+      promise: songmid ? getAmLyric(songmid) : Promise.resolve({ ...EMPTY_LYRIC }),
     }
   },
 

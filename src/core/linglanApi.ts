@@ -2,7 +2,7 @@ import RNFetchBlob from 'rn-fetch-blob'
 import { httpFetch } from '@/utils/request'
 import settingState from '@/store/setting/state'
 import { log } from '@/utils/log'
-import { decryptAmFmp4 } from '@/utils/nativeModules/amDecrypt'
+import { probeAmAudio, processAmAudio } from '@/utils/nativeModules/amDecrypt'
 import type { UserApiAmMeta } from './userApi'
 
 /**
@@ -358,9 +358,28 @@ const downloadFile = async (url: string, path: string): Promise<void> => {
   await RNFetchBlob.fs.mv(partPath, path)
 }
 
+const readSmallText = async (path: string, maxBytes = 512 * 1024): Promise<string | null> => {
+  try {
+    const stat = await RNFetchBlob.fs.stat(path)
+    if (Number(stat.size) > maxBytes) return null
+    return await RNFetchBlob.fs.readFile(path, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+const findDecryptedCache = async (adamId: string, quality: LX.Quality): Promise<string> => {
+  for (const ext of ['flac', 'm4a']) {
+    const path = `${cacheDir()}/am_${adamId}_${quality}.${ext}`
+    if (await existsWithData(path)) return path
+  }
+  return ''
+}
+
 /**
- * 返回可播放的本地 m4a（`file://`）。内部完成：
- * master m3u8 选档 -> media m3u8 取 skd -> 下载 fMP4 -> 两把模板 -> 原生解密。
+ * 返回可播放的本地文件（`file://`）。内部完成：
+ * 下载取流地址 -> 按内容识别 m3u8 / m4p -> 需要时取两把模板 -> 原生解密/脱壳，
+ * ALAC 一律软解码转 FLAC。m4p（wrapper-lite）不消耗模板接口。
  */
 export const getLinglanAmPlayUrl = async (
   songInfo: LX.Music.MusicInfo,
@@ -379,67 +398,90 @@ export const getLinglanAmPlayUrl = async (
   if (pending) return pending
 
   const task = (async (): Promise<LinglanMusicUrlResult> => {
+    // 已解密过的歌曲直接命中缓存，不再消耗聆澜接口额度。
+    const cached = await findDecryptedCache(songId, quality)
+    if (cached) {
+      log.info(`am_decrypt_cache_hit id=${songId} quality=${quality}`)
+      return { url: `file://${cached}`, type: quality, amMeta: { adamId: songId } }
+    }
+
     const info = await getLinglanMusicUrl(songInfo, quality)
     const adamId = String(info.amMeta.adamId ?? songId).trim() || songId
-    const decPath = `${cacheDir()}/am_${adamId}_${quality}.m4a`
-    const amMeta = { ...info.amMeta, adamId }
-
-    if (await existsWithData(decPath)) {
-      log.info(`am_decrypt_cache_hit id=${adamId} quality=${quality}`)
-      return { url: `file://${decPath}`, type: quality, amMeta }
-    }
-
     const started = Date.now()
-    const master = await fetchText(info.url)
-    let variantUrl = info.url
-    let codec = String(info.amMeta.codec ?? '')
-    if (master.includes('#EXT-X-STREAM-INF:')) {
-      const variant = pickVariant(parseVariants(master, info.url), quality)
-      if (!variant) throw new Error('AM 播放列表没有可用音质档位')
-      variantUrl = variant.uri
-      codec = variant.codec
+
+    const sourcePath = `${cacheDir()}/am_${adamId}_${quality}.source`
+    if (!(await RNFetchBlob.fs.exists(sourcePath))) {
+      await downloadFile(info.url, sourcePath)
     }
 
-    const media = parseMediaPlaylist(await fetchText(variantUrl), variantUrl)
-    const sourceUrl = media.mapUri || media.mediaUri
-    if (!sourceUrl) throw new Error('AM 播放列表缺少音频地址')
-    if (!media.songKey && !media.prefetchKey) throw new Error('AM 播放列表缺少解密密钥 URI')
-
-    const encPath = `${cacheDir()}/am_${adamId}_${quality}.source.mp4`
-    if (!(await existsWithData(encPath))) {
-      await downloadFile(sourceUrl, encPath)
+    // 聆澜有时返回 HLS 播放列表，有时直接返回渐进式 m4p（wrapper-lite）。
+    let media: AmMediaPlaylist | null = null
+    let mediaPath = sourcePath
+    const playlistText = await readSmallText(sourcePath)
+    if (playlistText && playlistText.trimStart().startsWith('#EXTM3U')) {
+      let mediaText = playlistText
+      let baseUrl = info.url
+      if (mediaText.includes('#EXT-X-STREAM-INF:')) {
+        const variant = pickVariant(parseVariants(mediaText, info.url), quality)
+        if (!variant) throw new Error('AM 播放列表没有可用音质档位')
+        baseUrl = variant.uri
+        mediaText = await fetchText(variant.uri)
+      }
+      media = parseMediaPlaylist(mediaText, baseUrl)
+      const sourceUrl = media.mapUri || media.mediaUri
+      if (!sourceUrl) throw new Error('AM 播放列表缺少音频地址')
+      mediaPath = `${cacheDir()}/am_${adamId}_${quality}.hls.mp4`
+      if (!(await existsWithData(mediaPath))) {
+        await downloadFile(sourceUrl, mediaPath)
+      }
+      await RNFetchBlob.fs.unlink(sourcePath).catch(() => {})
     }
-    log.info(
-      `am_decrypt_download id=${adamId} quality=${quality} codec=${codec || '-'} ` +
-        `ms=${Date.now() - started}`
-    )
 
-    const prefetchJson = await getPrefetchTemplate(apiKey)
-    const songJson = await getSongTemplate(apiKey, adamId, media.songKey || media.prefetchKey)
+    const probe = await probeAmAudio(mediaPath)
+    if (probe.kind === 'unknown') throw new Error('无法识别的 AM 音频文件')
+    const outExt = probe.codec === 'alac' ? 'flac' : 'm4a'
+    const decPath = `${cacheDir()}/am_${adamId}_${quality}.${outExt}`
+    const amMeta = { ...info.amMeta, adamId, codec: probe.codec }
+
     try {
-      try {
-        await decryptAmFmp4(encPath, decPath, prefetchJson, songJson)
-      } catch (err) {
-        // 模板可能已过期（服务端轮换）：清掉缓存重取一次再试。
-        prefetchTemplate = null
-        songTemplates.delete(`${adamId}|${media.songKey || media.prefetchKey}`)
-        log.warn(`am_decrypt_retry id=${adamId} reason=${(err as Error)?.message || 'unknown'}`)
-        const freshPrefetch = await getPrefetchTemplate(apiKey)
-        const freshSong = await getSongTemplate(apiKey, adamId, media.songKey || media.prefetchKey)
-        await decryptAmFmp4(encPath, decPath, freshPrefetch, freshSong)
+      if (probe.kind === 'fmp4') {
+        if (!media || (!media.songKey && !media.prefetchKey)) {
+          throw new Error('AM 播放列表缺少解密密钥 URI')
+        }
+        const keyUri = media.songKey || media.prefetchKey
+        const prefetchJson = await getPrefetchTemplate(apiKey)
+        const songJson = await getSongTemplate(apiKey, adamId, keyUri)
+        try {
+          await processAmAudio(mediaPath, decPath, prefetchJson, songJson)
+        } catch (err) {
+          // 模板可能已过期（服务端轮换）：清掉缓存重取一次再试。
+          prefetchTemplate = null
+          songTemplates.delete(`${adamId}|${keyUri}`)
+          log.warn(`am_decrypt_retry id=${adamId} reason=${(err as Error)?.message || 'unknown'}`)
+          const freshPrefetch = await getPrefetchTemplate(apiKey)
+          const freshSong = await getSongTemplate(apiKey, adamId, keyUri)
+          await processAmAudio(mediaPath, decPath, freshPrefetch, freshSong)
+        }
+      } else {
+        // wrapper-lite 渐进式 m4p：无需模板。
+        await processAmAudio(mediaPath, decPath)
       }
     } catch (err) {
-      // 密文本身可能已损坏：清掉缓存，下次重新下载。
-      await RNFetchBlob.fs.unlink(encPath).catch(() => {})
+      await RNFetchBlob.fs.unlink(mediaPath).catch(() => {})
+      const message = String((err as Error)?.message || err)
+      if (message.includes('fairplay1_m4p')) {
+        throw new Error('该歌曲上游只返回 FairPlay 1 加密的 m4p，聆澜暂未提供可解密的 HLS 流')
+      }
       throw err
     }
-    await RNFetchBlob.fs.unlink(encPath).catch(() => {})
+
+    await RNFetchBlob.fs.unlink(mediaPath).catch(() => {})
     log.info(
-      `am_decrypt_done id=${adamId} quality=${quality} codec=${codec || '-'} ` +
-        `ms=${Date.now() - started}`
+      `am_decrypt_done id=${adamId} quality=${quality} kind=${probe.kind} ` +
+        `codec=${probe.codec || '-'} ms=${Date.now() - started}`
     )
 
-    return { url: `file://${decPath}`, type: quality, amMeta: { ...amMeta, codec } }
+    return { url: `file://${decPath}`, type: quality, amMeta }
   })()
 
   inflight.set(cacheKey, task)
