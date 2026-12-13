@@ -10,6 +10,9 @@ import PluginSort, {
   type PluginSortType,
 } from '@/screens/Home/Views/Setting/settings/Basic/PluginSort'
 import SourceTestPage, { type SourceTestPageType } from '@/screens/Home/Views/SourceTest'
+import LinglanApiConfigSheet, {
+  type LinglanApiConfigSheetType,
+} from '@/components/LinglanApiConfigSheet'
 
 const MENU_ITEM_WIDTH = 156
 const MENU_ITEM_HEIGHT = 46
@@ -23,10 +26,12 @@ export default memo(() => {
   const menuRef = useRef<MenuType>(null)
   const sortRef = useRef<PluginSortType>(null)
   const sourceTestRef = useRef<SourceTestPageType>(null)
+  const linglanApiRef = useRef<LinglanApiConfigSheetType>(null)
 
   const menus = [
     { action: 'sourceTest', label: t('setting_basic_source_test_title') },
     { action: 'sort', label: t('plugin_manage_sort') },
+    { action: 'linglanApi', label: t('plugin_manage_linglan_api') },
   ] as const
 
   const showMenu = useCallback(() => {
@@ -38,16 +43,22 @@ export default memo(() => {
     })
   }, [])
 
-  const handleMenuPress = useCallback((menu: { action: 'sourceTest' | 'sort' }) => {
-    switch (menu.action) {
-      case 'sourceTest':
-        sourceTestRef.current?.show()
-        break
-      case 'sort':
-        sortRef.current?.show()
-        break
-    }
-  }, [])
+  const handleMenuPress = useCallback(
+    (menu: { action: 'sourceTest' | 'sort' | 'linglanApi' }) => {
+      switch (menu.action) {
+        case 'sourceTest':
+          sourceTestRef.current?.show()
+          break
+        case 'sort':
+          sortRef.current?.show()
+          break
+        case 'linglanApi':
+          linglanApiRef.current?.show()
+          break
+      }
+    },
+    []
+  )
 
   return (
     <View style={styles.row}>
@@ -71,6 +82,7 @@ export default memo(() => {
       <PluginSort ref={sortRef} />
       {}
       <SourceTestPage ref={sourceTestRef} />
+      <LinglanApiConfigSheet ref={linglanApiRef} />
     </View>
   )
 })

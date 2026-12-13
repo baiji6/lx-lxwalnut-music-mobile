@@ -11,6 +11,7 @@ import {
 } from '@/utils/nativeModules/userApi'
 import {
   log,
+  refreshUserApiRoutes,
   registerUserApiRuntime,
   rejectUserApiRuntime,
   setUserApi,
@@ -353,5 +354,7 @@ export default async (setting: LX.AppSetting) => {
     }
   }
   const pluginsToLoad = list.filter((api) => configuredApiIds.has(api.id))
+  // 即使没有加载任何插件，也要建立 qualityList（内置 AM 需要靠它出现在音源列表中）。
+  refreshUserApiRoutes()
   void Promise.allSettled(pluginsToLoad.map((api) => setUserApi(api.id, false)))
 }

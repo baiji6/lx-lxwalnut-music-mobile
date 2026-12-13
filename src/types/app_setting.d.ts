@@ -86,6 +86,7 @@ declare global {
 
       'common.wy_cookie': string
       'common.wy_serpapi_key': string
+      'common.linglanApiKey': string
       'common.tx_cookie': string
       'common.kg_cookie': string
       'common.xiaomusic_did': string

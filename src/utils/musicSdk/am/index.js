@@ -2,6 +2,7 @@ import { httpFetch } from '../../request'
 import { formatPlayTime } from '../../index'
 import { simplify } from '@/utils/simplify-chinese-main'
 import { resolveUserApiAdapter } from '@/core/userApi'
+import { getLinglanApiKey, getLinglanMusicUrl, LINGLAN_AM_QUALITYS } from '@/core/linglanApi'
 import { searchLog } from '@/utils/log'
 
 const log = searchLog
@@ -9,11 +10,12 @@ const log = searchLog
 /**
  * Apple Music（am）。
  *
- * 搜索/封面/歌词是内置的（amp-api / 第三方歌词），不需要插件；
- * 取流仍然只走 user_api 插件（am 插件），App 不内置任何 Apple 取流/解密逻辑。
+ * 搜索/封面/歌词是内置的（amp-api / 第三方歌词），不需要插件。
+ * 取流优先走内置的聆澜 API（用户自行配置 API Key）；未配置或失败时
+ * 回退到支持 am 的 user_api 插件。
  */
 const EMPTY_LYRIC = { lyric: '', tlyric: '', rlyric: '', lxlyric: '' }
-const DEFAULT_QUALITYS = ['128k', '320k', 'flac', 'hires']
+const DEFAULT_QUALITYS = [...LINGLAN_AM_QUALITYS]
 const DEFAULT_LIMIT = 30
 
 const WEB_UA =
@@ -213,6 +215,7 @@ const searchApple = async (keyword, page, limit) => {
 }
 
 const getQualitys = () => {
+  if (getLinglanApiKey()) return [...LINGLAN_AM_QUALITYS]
   const list = global.lx?.qualityList?.am
   return Array.isArray(list) && list.length ? list : DEFAULT_QUALITYS
 }
@@ -402,6 +405,25 @@ const am = {
   },
 
   getMusicUrl(songInfo, type) {
+    // 配置了聆澜 API Key 时，AM 取流直接走内置接口，不再依赖 am 插件。
+    if (getLinglanApiKey()) {
+      return {
+        canceleFn() {},
+        promise: getLinglanMusicUrl(songInfo, type)
+          .then((result) => ({
+            type: result.type,
+            url: result.url,
+            isQualityFallback: false,
+            amMeta: result.amMeta,
+          }))
+          .catch((err) => {
+            const adapter = getAdapter()
+            if (!adapter?.getMusicUrl) throw err
+            log.warn(`am_linglan_fail reason=${err?.message || 'unknown'} action=fallback_plugin`)
+            return adapter.getMusicUrl(songInfo, type).promise
+          }),
+      }
+    }
     const adapter = requireAdapter('getMusicUrl')
     return adapter.getMusicUrl(songInfo, type)
   },
