@@ -16,6 +16,13 @@ import settingState from '@/store/setting/state'
 import { updateSetting } from './common'
 import { planApiSourceReconcile } from './apiSourceReconcile'
 
+export type UserApiAmMeta = {
+  keyEndpoint?: string
+  codec?: string
+  kind?: string
+  adamId?: string
+}
+
 export type UserApiAdapter = {
   getMusicUrl?: (
     songInfo: LX.Music.MusicInfo,
@@ -28,6 +35,7 @@ export type UserApiAdapter = {
       isQualityFallback: boolean
       ekey?: string
       format?: string
+      amMeta?: UserApiAmMeta
     }>
   }
   getLyric?: (songInfo: LX.Music.MusicInfo) => {
@@ -38,6 +46,9 @@ export type UserApiAdapter = {
     canceleFn: () => void
     promise: Promise<unknown>
   }
+  search?: (params: { keyword: string; page?: number; limit?: number }) => {
+    promise: Promise<unknown>
+  }
 }
 
 /**
@@ -45,8 +56,9 @@ export type UserApiAdapter = {
  *
  * 汽水音乐（qs）比较特殊：它本身有内置取流实现，插件只是可选加速/补全，
  * 所以 qs 允许出现在插件源列表里，但调用方必须保留内置回退。
+ * joox 有内置实现，默认不参与平台固定插件；am 没有内置实现，必须由插件提供。
  */
-export type UserApiSource = LX.OnlineSource | 'qs' | 'joox'
+export type UserApiSource = LX.OnlineSource | 'qs' | 'joox' | 'am'
 
 export type UserApiRuntimeApis = Partial<Record<UserApiSource, UserApiAdapter>>
 
@@ -64,7 +76,7 @@ const runtimes = new Map<string, Runtime>()
 const readyWaiters = new Map<string, ReadyWaiter[]>()
 const loadingIds = new Set<string>()
 
-const ONLINE_SOURCES: UserApiSource[] = ['kw', 'kg', 'tx', 'wy', 'mg', 'qs']
+const ONLINE_SOURCES: UserApiSource[] = ['kw', 'kg', 'tx', 'wy', 'mg', 'qs', 'am']
 
 export const getConfiguredUserApiId = (source: UserApiSource): string => {
   const setting = settingState.setting

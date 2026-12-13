@@ -80,7 +80,7 @@ const RANK_COLOR = SEARCH.board.rankColor
 
 const SEARCH_TYPES: SearchType[] = ['music', 'singer', 'songlist', 'album', 'mv']
 
-type PlatformId = LX.OnlineSource | 'bilibili' | 'qs' | 'joox'
+type PlatformId = LX.OnlineSource | 'bilibili' | 'qs' | 'joox' | 'am'
 
 interface PlatformOption {
   id: PlatformId
@@ -95,6 +95,7 @@ const PLATFORM_NAMES: Partial<Record<PlatformId, string>> = {
   mg: '咪咕',
   qs: '汽水',
   joox: 'JOOX',
+  am: 'Apple',
   bilibili: '哔哩',
 }
 
@@ -117,7 +118,7 @@ const PLATFORM_NAMES: Partial<Record<PlatformId, string>> = {
  * here also edits which type a platform lands on after switching source.
  */
 const PLATFORMS_BY_TYPE: Record<SearchType, PlatformId[]> = {
-  music: ['tx', 'wy', 'kg', 'kw', 'mg', 'qs', 'joox', 'bilibili'],
+  music: ['tx', 'wy', 'kg', 'kw', 'mg', 'qs', 'joox', 'am', 'bilibili'],
   songlist: ['tx', 'wy', 'kg', 'kw', 'mg'],
   singer: ['tx', 'wy', 'kg'],
   album: ['tx', 'wy', 'kg'],
