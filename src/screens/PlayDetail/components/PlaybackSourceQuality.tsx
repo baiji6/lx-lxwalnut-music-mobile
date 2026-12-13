@@ -25,6 +25,8 @@ const SOURCE_LABELS: Record<string, string> = {
   kw: 'KW',
   kg: 'KG',
   mg: 'MG',
+  qs: 'QS',
+  joox: 'JOOX',
   bilibili: 'B站',
   webdav: 'WebDAV',
 }
@@ -35,6 +37,8 @@ const SOURCE_COLORS: Record<string, string> = {
   kw: '#2ecc71',
   kg: '#25d1da',
   mg: '#9b59b6',
+  qs: '#ff6a3d',
+  joox: '#00b8a9',
   bilibili: '#00a1d6',
   webdav: '#3498db',
 }

@@ -46,7 +46,7 @@ export type UserApiAdapter = {
  * 汽水音乐（qs）比较特殊：它本身有内置取流实现，插件只是可选加速/补全，
  * 所以 qs 允许出现在插件源列表里，但调用方必须保留内置回退。
  */
-export type UserApiSource = LX.OnlineSource | 'qs'
+export type UserApiSource = LX.OnlineSource | 'qs' | 'joox'
 
 export type UserApiRuntimeApis = Partial<Record<UserApiSource, UserApiAdapter>>
 
@@ -70,7 +70,8 @@ export const getConfiguredUserApiId = (source: UserApiSource): string => {
   const setting = settingState.setting
   const globalId = setting['common.apiSource']
   if (setting['common.apiSourceMode'] !== 'platform') return globalId
-  const bySource = setting['common.apiSourceBySource']
+  // joox 不参与「按平台固定插件」（它只有内置实现），按字符串宽松取值即可
+  const bySource = setting['common.apiSourceBySource'] as Partial<Record<string, string>>
   return bySource[source] || globalId
 }
 
@@ -81,7 +82,7 @@ export const resolveUserApiAdapter = (
   const globalId = setting['common.apiSource']
   const pinned =
     setting['common.apiSourceMode'] === 'platform'
-      ? setting['common.apiSourceBySource'][source]
+      ? (setting['common.apiSourceBySource'] as Partial<Record<string, string>>)[source]
       : undefined
   if (pinned && pinned !== globalId) {
     const pinnedAdapter = runtimes.get(pinned)?.apis[source]
@@ -144,12 +145,12 @@ export const waitUserApiSourceReady = async (
 ): Promise<boolean> => {
   // 哔哩哔哩没有插件概念，内置实现直接取流
   if ((source as string) === 'bilibili') return true
-  // 汽水有内置取流兜底：插件没就绪/初始化失败时可以退回内置实现，不能拦播放
-  const hasBuiltinFallback = source === 'qs'
+  // 汽水/JOOX 有内置取流兜底：插件没就绪/初始化失败时可以退回内置实现，不能拦播放
+  const hasBuiltinFallback = source === 'qs' || (source as string) === 'joox'
   if (!/^user_api/.test(getConfiguredUserApiId(source))) return true
   const resolved = resolveUserApiAdapter(source)
   if (resolved.adapter) return true
-  // 汽水：插件已经加载完却没声明 qs，说明它本来就不支持，直接走内置，不要白等 8 秒
+  // 汽水/JOOX：插件已经加载完却没声明该源，说明它本来就不支持，直接走内置，不要白等 8 秒
   if (hasBuiltinFallback && !loadingIds.has(resolved.id)) return true
   if (!state.list.some((api) => api.id === resolved.id)) return true
   try {

@@ -6,7 +6,7 @@ declare global {
     type AddMusicLocationType = 'top' | 'bottom'
     type DownloadFileNameFormat = '歌名 - 歌手' | '歌手 - 歌名' | '歌名'
     type OnlineModuleKey = 'home' | 'songlist' | 'leaderboard' | 'search'
-    type OnlinePlatformId = OnlineSource | 'bilibili' | 'qs'
+    type OnlinePlatformId = OnlineSource | 'bilibili' | 'qs' | 'joox'
     type OnlinePlatformVisibility = Partial<
       Record<OnlinePlatformId, Partial<Record<OnlineModuleKey, boolean>>>
     >

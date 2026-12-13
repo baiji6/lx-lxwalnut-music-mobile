@@ -4,6 +4,7 @@ import tx from './tx'
 import wy from './wy'
 import mg from './mg'
 import qs from './qs'
+import joox from './joox'
 import bilibili from './bilibili'
 import { supportQuality } from './api-source'
 
@@ -34,6 +35,10 @@ const sources = {
       id: 'qs',
     },
     {
+      name: 'JOOX音乐',
+      id: 'joox',
+    },
+    {
       name: '哔哩哔哩',
       id: 'bilibili',
     },
@@ -44,6 +49,7 @@ const sources = {
   wy,
   mg,
   qs,
+  joox,
   bilibili,
 }
 

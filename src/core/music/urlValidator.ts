@@ -285,6 +285,13 @@ export const validateAudioUrl = async (
     return { valid: true, actualQuality: '192k' }
   }
 
+  if (source === 'joox') {
+    // JOOX 直链带 vkey/hdnts 签名且有效期很短，HEAD/Range 探测既慢又可能被拒，
+    // 直接放行，播放失败时再走换源/刷新逻辑
+    logger('JOOX 音乐源，跳过验证')
+    return { valid: true, actualQuality: requestedQuality }
+  }
+
   if (source === 'qs') {
     // 汽水由内置接口或插件给出可播地址（插件代理链甚至不支持 HEAD），
     // 远端探测既慢又容易误判，直接放行，播放失败时再走换源/刷新逻辑

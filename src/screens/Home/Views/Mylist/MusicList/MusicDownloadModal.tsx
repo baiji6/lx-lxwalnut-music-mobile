@@ -8,6 +8,7 @@ import { getLastSelectQuality, saveLastSelectQuality } from '@/utils/data'
 import { addTask as addDownloadTask } from '@/core/download'
 import { fetchAndApplyDetailedQuality } from '@/utils/musicSdk/wy/musicDetail.js'
 import { fetchAndApplyDetailedQuality as fetchQsDetailedQuality } from '@/utils/musicSdk/qs/musicDetail.js'
+import { fetchActualQualities as jooxFetchActualQualities } from '@/utils/musicSdk/joox/musicDetail.js'
 import { useSettingValue } from '@/store/setting/hook'
 import { getValidOneDriveAuth } from '@/core/oneDrive/auth'
 import { QUALITY_RANK } from '@/core/music/utils'
@@ -143,6 +144,32 @@ export default forwardRef<MusicDownloadModalType, MusicDownloadModalProps>(
           if (detailedInfo.meta._full) {
             selectedInfo.current = detailedInfo
             calcQualitys(detailedInfo)
+          }
+        } else if ((info.source as string) === 'joox') {
+          // JOOX 搜索不带体积，打开弹窗时用 music_express 探测真实大小；
+          // 探测不到的档位直接不展示，避免出现 UNKNOWN。
+          const actual = (await jooxFetchActualQualities(
+            info as LX.Music.MusicInfoOnline
+          )) as Record<string, { size: string }> | null
+          if (actual && Object.keys(actual).length) {
+            const order = ['master', 'atmos', 'hires', 'flac', '320k', '128k'] as const
+            const qualitys = order
+              .filter((type) => actual[type])
+              .map((type) => ({ type: type as LX.Quality, size: actual[type].size }))
+            if (qualitys.length) {
+              const _qualitys: Record<string, { size: string | null }> = {}
+              for (const { type, size } of qualitys) _qualitys[type] = { size: size ?? null }
+              const detailedInfo = {
+                ...(info as LX.Music.MusicInfoOnline),
+                meta: {
+                  ...(info as LX.Music.MusicInfoOnline).meta,
+                  qualitys,
+                  _qualitys: _qualitys as LX.Music.MusicInfoOnline['meta']['_qualitys'],
+                },
+              } as LX.Music.MusicInfoOnline
+              selectedInfo.current = detailedInfo
+              calcQualitys(detailedInfo)
+            }
           }
         } else if (info.source === 'qs') {
           // 汽水搜索不带体积，打开弹窗时按 seo_track 补真实体积。

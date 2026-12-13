@@ -94,9 +94,15 @@ export const enrichWyQuality = async (oldMusicInfo: any, songId: string) => {
  * 汽水的聚合搜索不返回文件大小，音源测试里的「预期大小」一直是空的。
  * 打开测试时用 seo_track 的 video_list[].video_meta.size 回填内置档位
  * （320k=highest / 128k=higher），再同步到测试用的两份 musicInfo。
+ *
+ * 注意：只有插件确实接管了 qs 取流时才回填汽水官方档位。
+ * 插件不支持 qs 时，测试要验证的是「插件自己的档位」，此时若注入汽水官方
+ * 全档位（含母带），会把插件根本给不出的档位当成预期值，导致结果误判成母带。
  */
 export const enrichQsQuality = async (oldMusicInfo: any, musicInfoForApi: any) => {
   try {
+    // 插件未接管 qs（无 musicUrl adapter）时，不注入汽水官方档位，保留插件自身元数据。
+    if (!global.lx.apis?.qs?.getMusicUrl) return
     const detailed = await fetchAndApplyDetailedQuality(musicInfoForApi, true)
     const qualitys = detailed?.meta?.qualitys
     const _qualitys = detailed?.meta?._qualitys

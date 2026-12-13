@@ -9,6 +9,7 @@ export const ONLINE_PLATFORMS: LX.OnlinePlatformId[] = [
   'wy',
   'mg',
   'qs',
+  'joox',
   'bilibili',
 ]
 
@@ -20,6 +21,8 @@ export const PLATFORM_MODULES: Record<LX.OnlinePlatformId, LX.OnlineModuleKey[]>
   mg: ONLINE_MODULES,
   // 汽水目前只有搜索 + 取流，没有歌单 / 排行榜 / 推荐流
   qs: ['search'],
+  // JOOX 只有搜索 + 取流 + 歌词/封面，没有歌单 / 排行榜 / 推荐流
+  joox: ['search'],
   bilibili: ['search'],
 }
 
