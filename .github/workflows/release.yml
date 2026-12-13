@@ -2,6 +2,9 @@ name: Android Release
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/joox-release-ci
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
