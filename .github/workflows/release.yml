@@ -55,26 +55,15 @@ jobs:
 
       - name: Build signed release APK
         shell: bash
-        env:
-          MYAPP_UPLOAD_STORE_PASSWORD: ${{ secrets.MYAPP_UPLOAD_STORE_PASSWORD }}
-          MYAPP_UPLOAD_KEY_ALIAS: ${{ secrets.MYAPP_UPLOAD_KEY_ALIAS }}
-          MYAPP_UPLOAD_KEY_PASSWORD: ${{ secrets.MYAPP_UPLOAD_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           cd android
           # Remove local JDK path for GitHub Actions (use JAVA_HOME set by actions/setup-java)
           sed -i '/^org.gradle.java.home=/d' gradle.properties
-
-          echo '${{ secrets.MYAPP_KEYSTORE_BASE64 }}' | base64 --decode > app/lx-x-release.jks
           chmod +x ./gradlew
 
-          ./gradlew assembleRelease \
-            -PMYAPP_UPLOAD_STORE_FILE=lx-x-release.jks \
-            -PMYAPP_UPLOAD_STORE_PASSWORD="$MYAPP_UPLOAD_STORE_PASSWORD" \
-            -PMYAPP_UPLOAD_KEY_ALIAS="$MYAPP_UPLOAD_KEY_ALIAS" \
-            -PMYAPP_UPLOAD_KEY_PASSWORD="$MYAPP_UPLOAD_KEY_PASSWORD"
-
-          rm -f app/lx-x-release.jks
+          # 签名信息由 android/keystore.properties + android/app/lx-x-release.jks 提供
+          ./gradlew assembleRelease
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
