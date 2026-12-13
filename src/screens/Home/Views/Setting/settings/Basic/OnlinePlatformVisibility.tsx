@@ -23,6 +23,7 @@ const PLATFORM_LABEL: Record<LX.OnlinePlatformId, keyof Message> = {
   wy: 'source_wy',
   mg: 'source_mg',
   qs: 'source_qs',
+  joox: 'source_joox',
   bilibili: 'source_bilibili',
 }
 
@@ -95,13 +96,11 @@ export default memo(() => {
   const rows = useMemo(
     () =>
       ONLINE_PLATFORMS.map((source) => {
-        const options = PLATFORM_MODULES[source].map(
-          (module): MultiSelectOption => ({
-            id: module,
-            label: t(MODULE_LABEL[module]),
-            checked: visibility?.[source]?.[module] !== false,
-          })
-        )
+        const options = PLATFORM_MODULES[source].map((module): MultiSelectOption => ({
+          id: module,
+          label: t(MODULE_LABEL[module]),
+          checked: visibility?.[source]?.[module] !== false,
+        }))
         const checked = options.filter((option) => option.checked)
         const summary =
           checked.length === 0

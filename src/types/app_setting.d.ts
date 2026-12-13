@@ -6,7 +6,7 @@ declare global {
     type AddMusicLocationType = 'top' | 'bottom'
     type DownloadFileNameFormat = '歌名 - 歌手' | '歌手 - 歌名' | '歌名'
     type OnlineModuleKey = 'home' | 'songlist' | 'leaderboard' | 'search'
-    type OnlinePlatformId = OnlineSource | 'bilibili' | 'qs'
+    type OnlinePlatformId = OnlineSource | 'bilibili' | 'qs' | 'joox'
     type OnlinePlatformVisibility = Partial<
       Record<OnlinePlatformId, Partial<Record<OnlineModuleKey, boolean>>>
     >
@@ -170,12 +170,7 @@ declare global {
       'player.startupPushPlayDetailScreen': boolean
 
       'player.togglePlayMethod':
-        | 'listLoop'
-        | 'random'
-        | 'list'
-        | 'singleLoop'
-        | 'heartbeat'
-        | 'none'
+        'listLoop' | 'random' | 'list' | 'singleLoop' | 'heartbeat' | 'none'
 
       'player.playQuality': LX.Quality
       'player.playQualityMode': 'global' | 'platform'
@@ -290,12 +285,7 @@ declare global {
       'playDetail.bgDynamic': boolean
 
       'playDetail.bgMaskStyle':
-        | 'original'
-        | 'tint'
-        | 'blur'
-        | 'tintBlur'
-        | 'reference'
-        | 'referenceBlur'
+        'original' | 'tint' | 'blur' | 'tintBlur' | 'reference' | 'referenceBlur'
 
       'playDetail.bgTune': import('@/core/bgTune').BgTuneParams
 
