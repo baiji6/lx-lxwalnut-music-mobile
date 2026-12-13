@@ -2,7 +2,7 @@ import { httpFetch } from '../../request'
 import { formatPlayTime } from '../../index'
 import { simplify } from '@/utils/simplify-chinese-main'
 import { resolveUserApiAdapter } from '@/core/userApi'
-import { getLinglanApiKey, getLinglanMusicUrl, LINGLAN_AM_QUALITYS } from '@/core/linglanApi'
+import { getLinglanApiKey, getLinglanAmPlayUrl, LINGLAN_AM_QUALITYS } from '@/core/linglanApi'
 import { searchLog } from '@/utils/log'
 
 const log = searchLog
@@ -409,7 +409,7 @@ const am = {
     if (getLinglanApiKey()) {
       return {
         canceleFn() {},
-        promise: getLinglanMusicUrl(songInfo, type)
+        promise: getLinglanAmPlayUrl(songInfo, type)
           .then((result) => ({
             type: result.type,
             url: result.url,

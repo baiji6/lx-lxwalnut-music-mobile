@@ -1,0 +1,20 @@
+[package]
+name = "amdecrypt"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Apple Music FairPlay (SAMPLE-AES) fMP4 decryption for the LX Music Android app"
+
+[lib]
+name = "amdecrypt"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = { version = "0.21.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

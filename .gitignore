@@ -30,6 +30,10 @@ buck-out/
 .buckd/
 *.hprof
 
+# Rust crate build output / CI generated JNI libraries
+android/amdecrypt/target/
+android/app/src/main/jniLibs/
+
 # ------------------------------------------------------------------
 # React Native bundle artifacts
 # ------------------------------------------------------------------

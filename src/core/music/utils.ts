@@ -859,8 +859,9 @@ const QS_MAIN_PROCESS_TIMEOUT_SEC = 120
 // JOOX 取流要串行两次请求：歌曲页拿 songmid，再向 music_express 换带签名的直链；
 // 任一环节慢一点就会撞上默认 8s，被判失败后触发自动降级/换源。
 const JOOX_MAIN_PROCESS_TIMEOUT_SEC = 25
-// Apple Music 由插件完成搜索/取流，遇到 HLS + 解密模板时链路更长，给足超时
-const AM_MAIN_PROCESS_TIMEOUT_SEC = 30
+// Apple Music 走 HLS + FairPlay 解密：要下载整段 fMP4、请求两把模板并在本地解密，
+// 首次播放链路较长；解密完成后有 file:// 缓存，后续播放直接命中。
+const AM_MAIN_PROCESS_TIMEOUT_SEC = 180
 const getMainProcessTimeoutMs = (source?: string): number => {
   if (source === 'qs') return QS_MAIN_PROCESS_TIMEOUT_SEC * 1000
   if (source === 'joox') return JOOX_MAIN_PROCESS_TIMEOUT_SEC * 1000

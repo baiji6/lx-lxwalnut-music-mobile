@@ -24,6 +24,47 @@ jobs:
       - name: Setup Env
         uses: ./.github/actions/setup
 
+      # Apple Music 解密：Rust 库 + JNI，按 ABI 交叉编译后放进 jniLibs 参与打包
+      - name: Setup Rust (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - name: Cache cargo (amdecrypt)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            android/amdecrypt/target
+          key: ${{ runner.os }}-cargo-amdecrypt-${{ hashFiles('android/amdecrypt/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-amdecrypt-
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Ensure Android NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_VERSION=26.1.10909125
+          if [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+            SDKMANAGER=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
+            yes | "$SDKMANAGER" "ndk;$NDK_VERSION" > /dev/null
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build AM decrypt native library
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android/amdecrypt
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 -o ../app/src/main/jniLibs build --release
+          find ../app/src/main/jniLibs -name '*.so' -printf '%p %k KB\n'
+
       # 版本号规则：YY.MM.DD.当日第几次构建，例如 2026-12-14 第 1 次 -> 26.12.14.1
       # 构建次数按当天已有的 vYY.MM.DD.N release 数量 + 1 计算
       - name: Resolve version
