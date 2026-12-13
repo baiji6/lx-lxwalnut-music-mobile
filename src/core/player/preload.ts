@@ -100,5 +100,6 @@ const preloadNextMusic = async () => {
 
 export const startPreload = () => {
   if (!settingState.setting['player.isEnableAudioPreload']) return
+  preloadLog.init()
   void preloadNextMusic()
 }
