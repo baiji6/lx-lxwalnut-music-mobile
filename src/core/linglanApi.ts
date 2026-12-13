@@ -86,8 +86,11 @@ export const getLinglanMusicUrl = async (
 
   const data = (body ?? {}) as LinglanMusicUrlBody
   const code = Number(data.code)
-  if (statusCode !== 200 || !body || Number.isNaN(code)) {
+  if (!body || Number.isNaN(code)) {
     throw new Error(`聆澜 API 响应异常 (${statusCode})`)
+  }
+  if (statusCode < 200 || statusCode >= 300) {
+    throw new Error(data.message || `聆澜 API 响应异常 (${statusCode})`)
   }
   if (code !== 0 && code !== 200) {
     switch (code) {
@@ -160,7 +163,7 @@ const fetchText = async (url: string): Promise<string> => {
     timeout: 20000,
     skipBusinessCheck: true,
   }).promise
-  if (statusCode !== 200 || typeof body !== 'string') {
+  if (statusCode < 200 || statusCode >= 300 || typeof body !== 'string') {
     throw new Error(`获取 Apple 播放列表失败 (${statusCode})`)
   }
   return body
@@ -273,7 +276,10 @@ const requestTemplate = async (
     timeout: 20000,
     body: { source: 'am', musicId, uri },
   }).promise
-  if (statusCode !== 200) throw new Error(`聆澜解密模板请求失败 (${statusCode})`)
+  // 聆澜的 POST /music/key 返回 HTTP 201 Created，不能只接受 200。
+  if (statusCode < 200 || statusCode >= 300) {
+    throw new Error(`聆澜解密模板请求失败 (${statusCode})`)
+  }
   const root = (body ?? {}) as Record<string, any>
   const code = Number(root.code)
   if (!Number.isNaN(code) && code !== 0 && code !== 200) {
@@ -339,6 +345,18 @@ const existsWithData = async (path: string): Promise<boolean> => {
 }
 
 const inflight = new Map<string, Promise<LinglanMusicUrlResult>>()
+// 失败负缓存：播放器失败会自动快速重试，若每次都打聆澜接口会触发限流/封 key。
+const failureCache = new Map<string, { until: number; message: string }>()
+const songFailureCache = new Map<string, { until: number; message: string }>()
+const FAILURE_TTL_MS = 60_000
+const SONG_FAILURE_TTL_MS = 90_000
+const readFailure = (cache: Map<string, { until: number; message: string }>, key: string) => {
+  const hit = cache.get(key)
+  if (!hit) return ''
+  if (hit.until > Date.now()) return hit.message
+  cache.delete(key)
+  return ''
+}
 
 const downloadFile = async (url: string, path: string): Promise<void> => {
   // 先写 .part，完整下载后再改名；中途被杀进程不会留下被误判为完整的缓存。
@@ -394,6 +412,10 @@ export const getLinglanAmPlayUrl = async (
   if (!songId) throw new Error('歌曲 ID 不存在')
 
   const cacheKey = `am|${songId}|${quality}`
+  const songFailure = readFailure(songFailureCache, songId)
+  if (songFailure) throw new Error(songFailure)
+  const recentFailure = readFailure(failureCache, cacheKey)
+  if (recentFailure) throw new Error(recentFailure)
   const pending = inflight.get(cacheKey)
   if (pending) return pending
 
@@ -487,6 +509,17 @@ export const getLinglanAmPlayUrl = async (
   inflight.set(cacheKey, task)
   try {
     return await task
+  } catch (err) {
+    const message = String((err as Error)?.message || err)
+    failureCache.set(cacheKey, { until: Date.now() + FAILURE_TTL_MS, message })
+    // 上游取 m3u8 失败与音质无关，同歌其它档位也直接短路，避免 5 档 × 重试打爆接口。
+    if (message.includes('failed to get m3u8')) {
+      songFailureCache.set(songId, {
+        until: Date.now() + SONG_FAILURE_TTL_MS,
+        message: '聆澜上游暂时无法获取该歌曲（failed to get m3u8），请稍后再试',
+      })
+    }
+    throw err
   } finally {
     inflight.delete(cacheKey)
   }
