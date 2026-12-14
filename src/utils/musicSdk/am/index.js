@@ -4,6 +4,7 @@ import he from 'he'
 import { simplify } from '@/utils/simplify-chinese-main'
 import { resolveUserApiAdapter } from '@/core/userApi'
 import { getLinglanAmPlayUrl, LINGLAN_AM_QUALITYS } from '@/core/linglanApi'
+import { getAmStorefront, getBuiltinAmTtml, isBuiltinAmEnabled } from '@/core/amBuiltin'
 import { searchLog } from '@/utils/log'
 
 const log = searchLog
@@ -22,8 +23,7 @@ const DEFAULT_LIMIT = 30
 const WEB_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36'
 // 搜索默认走中国区；拿不到结果时再退美国区
-const STOREFRONTS = ['cn', 'us']
-const LANGUAGE = 'zh-Hans'
+// 搜索地区由「长按 Apple Music 芯片」切换，默认 cn
 
 let developerToken = ''
 let developerTokenExp = 0
@@ -62,7 +62,7 @@ const fetchText = async (url, headers) => {
     headers,
     timeout: 20000,
   }).promise
-  if (statusCode !== 200) throw new Error(`Apple 请求失败(${statusCode})`)
+  if (statusCode < 200 || statusCode >= 300) throw new Error(`Apple 请求失败(${statusCode})`)
   return typeof body === 'string' ? body : JSON.stringify(body)
 }
 
@@ -110,6 +110,7 @@ const appleGet = async (url, storefront) => {
     Origin: 'https://music.apple.com',
     Referer: 'https://music.apple.com/',
     'User-Agent': WEB_UA,
+    'x-apple-client-version': '2646.9.0-external',
     Accept: 'application/json, text/plain, */*',
   })
   return JSON.parse(body)
@@ -152,12 +153,12 @@ const mapItunesSong = (row) => ({
 /** iTunes Search 兜底：无需 token，amp-api 401/超时也能出结果 */
 const searchItunes = async (keyword, page, limit) => {
   const fetchLimit = Math.min(200, Math.max(limit * page, limit))
+  const storefront = getAmStorefront()
+  const countries = storefront === 'us' ? ['us'] : [storefront, 'us']
   let lastError = null
-  for (const [country, lang] of [
-    ['tw', 'zh_cn'],
-    ['us', 'en_us'],
-  ]) {
+  for (const country of countries) {
     try {
+      const lang = ['cn', 'hk', 'tw'].includes(country) ? 'zh_cn' : 'en_us'
       const url =
         `https://itunes.apple.com/search?term=${encodeURIComponent(keyword)}` +
         `&entity=song&media=music&limit=${fetchLimit}` +
@@ -179,39 +180,39 @@ const searchItunes = async (keyword, page, limit) => {
   return []
 }
 
+/**
+ * 白音乐同款搜索接口：amp-api-edge + 地区 storefront，
+ * 参数与其 AmApi.search 保持一致；失败时用 iTunes Search 兜底。
+ */
 const searchApple = async (keyword, page, limit) => {
-  // 先用 iTunes Search：无 token、快、稳定，作为主搜索
+  const storefront = getAmStorefront()
+  const offset = Math.max(0, (page - 1) * limit)
   try {
-    const itunesList = await searchItunes(keyword, page, limit)
-    if (itunesList.length) return itunesList
+    const url =
+      `https://amp-api-edge.music.apple.com/v1/catalog/${storefront}/search` +
+      `?term=${encodeURIComponent(keyword)}` +
+      `&types=songs` +
+      `&limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}` +
+      `&l=zh-Hans-CN&platform=web` +
+      `&with=lyricHighlights,serverBubbles&omit%5Bresource%5D=autos` +
+      `&fields%5Bsongs%5D=name,artistName,albumName,artwork,durationInMillis,url`
+    const root = await appleGet(url, storefront)
+    const data = root?.results?.songs?.data ?? []
+    const resources = root?.resources?.songs ?? {}
+    const list = data
+      .map((item) => resources[String(item.id)] ?? item)
+      .map(mapAppleSong)
+      .filter((item) => item.songmid && item.name)
+    if (list.length) return list
   } catch (err) {
-    log.warn(`am_itunes_primary_fail reason=${err?.message || 'unknown'}`)
+    log.warn(`am_edge_search_fail storefront=${storefront} reason=${err?.message || 'unknown'}`)
   }
 
-  const offset = Math.max(0, (page - 1) * limit)
-  let lastError = null
-  for (const storefront of STOREFRONTS) {
-    try {
-      const url =
-        `https://amp-api.music.apple.com/v1/catalog/${storefront}/search` +
-        `?term=${encodeURIComponent(keyword)}` +
-        `&types=songs&limit=${encodeURIComponent(limit)}` +
-        `&offset=${encodeURIComponent(offset)}` +
-        `&l=${encodeURIComponent(LANGUAGE)}&platform=web`
-      const root = await appleGet(url, storefront)
-      const data = root?.results?.songs?.data ?? []
-      const resources = root?.resources?.songs ?? {}
-      const list = data
-        .map((item) => resources[String(item.id)] ?? item)
-        .map(mapAppleSong)
-        .filter((item) => item.songmid && item.name)
-      if (list.length) return list
-    } catch (err) {
-      lastError = err
-      log.warn(`am_search_fail storefront=${storefront} reason=${err?.message || 'unknown'}`)
-    }
+  try {
+    return await searchItunes(keyword, page, limit)
+  } catch (err) {
+    log.warn(`am_itunes_fallback_fail reason=${err?.message || 'unknown'}`)
   }
-  if (lastError) throw lastError
   return []
 }
 
@@ -435,6 +436,14 @@ const getThirdPartyLyric = async (songmid) => {
 }
 
 const getAmLyric = async (songmid) => {
+  // 内置接口开启时优先用它提供的 Apple 逐字 TTML（繁体会统一转简体）。
+  if (isBuiltinAmEnabled()) {
+    const ttml = await getBuiltinAmTtml(songmid)
+    if (ttml) {
+      const parsed = parseAmllTtml(ttml)
+      if (parsed?.lyric) return parsed
+    }
+  }
   const amll = await getAmllLyric(songmid).catch((err) => {
     log.warn(`am_lyric_amll_fail id=${songmid} reason=${err?.message || 'unknown'}`)
     return null
@@ -455,22 +464,8 @@ const am = {
     allPage: 1,
 
     async search(keyword, page = 1, limit = DEFAULT_LIMIT) {
-      const adapter = getAdapter()
-      let list = []
-      if (adapter?.search) {
-        try {
-          const result = await adapter.search({ keyword, page, limit }).promise
-          list = normalizeList(result)
-        } catch (err) {
-          log.warn(
-            `am_plugin_search_fail reason=${err?.message || 'unknown'} action=fallback_builtin`
-          )
-        }
-      }
-      if (!list.length) {
-        // 插件没有 search 或插件失败时，走内置 Apple 搜索（amp-api → iTunes 兜底）
-        list = normalizeList(await searchApple(keyword, page, limit))
-      }
+      // 搜索固定走内置 amp-api-edge 接口（长按 AM 芯片切换 storefront），不再走插件。
+      const list = normalizeList(await searchApple(keyword, page, limit))
       this.page = page
       this.total = list.length
       this.allPage = 1

@@ -47,6 +47,7 @@ declare global {
       'common.apiSourceMode': 'global' | 'platform'
       // qs/joox/am 也能单独固定插件（插件取流），所以这里不只 LX.OnlineSource
       'common.apiSourceBySource': Partial<Record<LX.OnlineSource | 'qs' | 'joox' | 'am', string>>
+      'common.amStorefront': string
 
       'common.shareType': 'system' | 'clipboard'
 
@@ -238,6 +239,10 @@ declare global {
       'player.mainProcessTimeout': string
 
       'player.enableCacheValidation': boolean
+
+      'player.builtinAmApi': boolean
+
+      'player.showBuiltinAmSwitch': boolean
 
       'player.debugCacheMode': 'none' | 'force-expire' | 'force-valid'
 
