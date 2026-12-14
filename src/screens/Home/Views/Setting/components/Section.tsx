@@ -23,6 +23,7 @@ interface Props {
   sectionId?: keyof LX.AppSetting['common.sectionExpandedStatus']
   showTitle?: boolean
   contentInset?: boolean
+  onTitlePress?: () => void
 }
 
 interface SectionCardProps {
@@ -66,7 +67,7 @@ export const SectionCard = ({ children, contentStyle, containerStyle }: SectionC
   )
 }
 
-export default ({ title, children, showTitle = true, sectionId }: Props) => {
+export default ({ title, children, showTitle = true, sectionId, onTitlePress }: Props) => {
   const theme = useTheme()
   const { width } = useWindowSize()
   const k = getPageScaleSoft(width)
@@ -105,7 +106,10 @@ export default ({ title, children, showTitle = true, sectionId }: Props) => {
     <SectionCard>
       <TouchableOpacity
         style={[styles.titleContainer, { marginBottom: s(10) }]}
-        onPress={toggleExpanded}
+        onPress={() => {
+          onTitlePress?.()
+          toggleExpanded()
+        }}
         disabled={!collapsible}
         activeOpacity={0.7}
         accessibilityRole={collapsible ? 'button' : undefined}

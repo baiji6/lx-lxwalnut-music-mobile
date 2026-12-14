@@ -1,6 +1,8 @@
-import { memo } from 'react'
+import { memo, useCallback, useEffect, useRef } from 'react'
 import { useI18n } from '@/lang'
 import { useSettingValue } from '@/store/setting/hook'
+import { updateSetting } from '@/core/common'
+import { toast } from '@/utils/tools'
 
 import Section from '../../components/Section'
 import IsEnableWordByWordLyric from '../Basic/IsEnableWordByWordLyric'
@@ -20,13 +22,40 @@ import IsEnableAutoToggleSource from './IsEnableAutoToggleSource'
 import ToggleSourceMaxRetry from './ToggleSourceMaxRetry'
 import RequestTimeout from './RequestTimeout'
 import FailureStrategy from './FailureStrategy'
+import IsEnableBuiltinAm from './IsEnableBuiltinAm'
 import PlayerLayoutSettings from '../PlayerLayoutSettings'
 
 export const PlayerStyleSettings = () => {
   const t = useI18n()
   const showLiquidGlass = useSettingValue('debug.showLiquidGlass') === true
+  const showBuiltinAmSwitch = useSettingValue('player.showBuiltinAmSwitch')
+  const taps = useRef(0)
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(
+    () => () => {
+      if (resetTimer.current) clearTimeout(resetTimer.current)
+    },
+    []
+  )
+
+  const handleTitlePress = useCallback(() => {
+    if (showBuiltinAmSwitch) return
+    taps.current += 1
+    if (resetTimer.current) clearTimeout(resetTimer.current)
+    resetTimer.current = setTimeout(() => {
+      taps.current = 0
+    }, 1500)
+    if (taps.current >= 10) {
+      taps.current = 0
+      if (resetTimer.current) clearTimeout(resetTimer.current)
+      updateSetting({ 'player.showBuiltinAmSwitch': true })
+      toast('已解锁「开启内置AM接口」开关')
+    }
+  }, [showBuiltinAmSwitch])
+
   return (
-    <Section title={t('setting_player')} sectionId="setting_player">
+    <Section title={t('setting_player')} sectionId="setting_player" onTitlePress={handleTitlePress}>
       <IsEnableWordByWordLyric />
       <IsEnableAudioPreload />
       <IsEnableCacheValidation />
@@ -56,10 +85,21 @@ export const PlayerStrategySettings = () => {
   )
 }
 
+export const BuiltinAmSettings = () => {
+  const visible = useSettingValue('player.showBuiltinAmSwitch')
+  if (!visible) return null
+  return (
+    <Section title="AM 接口" showTitle>
+      <IsEnableBuiltinAm />
+    </Section>
+  )
+}
+
 export default memo(() => (
   <>
     <PlayerStyleSettings />
     <PlayerLayoutSettings />
     <PlayerStrategySettings />
+    <BuiltinAmSettings />
   </>
 ))

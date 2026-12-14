@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -26,8 +27,10 @@ import {
 } from '@/core/search/search'
 import { startMusicRecognition } from '@/core/musicRecognition'
 import { getList as getHotSearchList } from '@/core/hotSearch'
+import { AM_STOREFRONTS, getAmStorefront } from '@/core/amBuiltin'
+import { updateSetting } from '@/core/common'
 
-import { createStyle } from '@/utils/tools'
+import { createStyle, toast } from '@/utils/tools'
 import { setSpText } from '@/utils/pixelRatio'
 import Text from '@/components/common/Text'
 import { Icon } from '@/components/common/Icon'
@@ -223,9 +226,10 @@ interface ChipProps {
   label: string
   selected: boolean
   onPress: () => void
+  onLongPress?: () => void
 }
 
-const Chip = memo(({ label, selected, onPress }: ChipProps) => {
+const Chip = memo(({ label, selected, onPress, onLongPress }: ChipProps) => {
   const theme = useTheme()
   const surface = useSurface()
   return (
@@ -235,6 +239,8 @@ const Chip = memo(({ label, selected, onPress }: ChipProps) => {
       <Pressable
         android_ripple={{ color: theme['c-primary-light-200-alpha-700'], borderless: false }}
         onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={350}
         style={({ pressed }) => [
           styles.chip,
           Platform.OS === 'android' ? null : { opacity: pressed ? 0.6 : 1 },
@@ -272,6 +278,7 @@ const SearchPage = memo(() => {
   const [curtainOpen, setCurtainOpen] = useState(false)
   const [searchSeq, setSearchSeq] = useState(0)
   const [selectedList, setSelectedList] = useState<ListInfoItem | null>(null)
+  const [amStorefrontVisible, setAmStorefrontVisible] = useState(false)
 
   const [hotWords, setHotWords] = useState<string[]>(hotCache)
   const [hotLoading, setHotLoading] = useState(false)
@@ -378,6 +385,21 @@ const SearchPage = memo(() => {
       runSearch(keywordRef.current)
     }, SEARCH_DEBOUNCE_MS)
   }, [cancelPendingSearch, runSearch])
+
+  const handleAmLongPress = useCallback(() => {
+    setAmStorefrontVisible(true)
+  }, [])
+
+  const selectAmStorefront = useCallback(
+    (id: string) => {
+      updateSetting({ 'common.amStorefront': id })
+      setAmStorefrontVisible(false)
+      const label = AM_STOREFRONTS.find((item) => item.id === id)?.label ?? id
+      toast(`Apple Music 搜索地区：${label}`)
+      if (source === 'am' && keywordRef.current) runSearch(keywordRef.current)
+    },
+    [runSearch, source]
+  )
 
   useEffect(() => cancelPendingSearch, [cancelPendingSearch])
 
@@ -600,6 +622,7 @@ const SearchPage = memo(() => {
                     label={item.name}
                     selected={item.id === source}
                     onPress={() => handleSourceChange(item.id)}
+                    onLongPress={item.id === 'am' ? handleAmLongPress : undefined}
                   />
                 ))}
               </ScrollView>
@@ -742,6 +765,47 @@ const SearchPage = memo(() => {
           )}
         </SlideInFromRight>
       ) : null}
+
+      <Modal
+        visible={amStorefrontVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAmStorefrontVisible(false)}
+      >
+        <Pressable style={styles.amModalBackdrop} onPress={() => setAmStorefrontVisible(false)}>
+          <Pressable
+            style={[
+              styles.amModalCard,
+              { backgroundColor: surface.surface, borderColor: surface.border },
+            ]}
+            onPress={() => {}}
+          >
+            <Text size={16} style={styles.amModalTitle}>
+              Apple Music 搜索地区
+            </Text>
+            <ScrollView style={styles.amModalList}>
+              {AM_STOREFRONTS.map((item) => {
+                const active = item.id === getAmStorefront()
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    activeOpacity={0.7}
+                    style={[
+                      styles.amModalRow,
+                      active ? { backgroundColor: surface.elevated } : null,
+                    ]}
+                    onPress={() => selectAmStorefront(item.id)}
+                  >
+                    <Text color={active ? theme['c-primary'] : theme['c-font']}>
+                      {item.label}（{item.id.toUpperCase()}）
+                    </Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </>
   )
 })
@@ -881,6 +945,34 @@ const styles = createStyle({
   detailOverlay: {
     ...StyleSheet.absoluteFillObject,
     zIndex: 2,
+  },
+  amModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+  },
+  amModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 8,
+    overflow: 'hidden',
+  },
+  amModalTitle: {
+    fontWeight: 'bold',
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 8,
+  },
+  amModalList: {
+    maxHeight: 420,
+  },
+  amModalRow: {
+    paddingHorizontal: 18,
+    paddingVertical: 12,
   },
 })
 

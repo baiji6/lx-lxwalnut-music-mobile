@@ -3,6 +3,12 @@ import { httpFetch } from '@/utils/request'
 import settingState from '@/store/setting/state'
 import { log } from '@/utils/log'
 import { probeAmAudio, processAmAudio } from '@/utils/nativeModules/amDecrypt'
+import {
+  getBuiltinAmPrefetchTemplate,
+  getBuiltinAmTemplate,
+  getBuiltinAmUrl,
+  isBuiltinAmEnabled,
+} from './amBuiltin'
 import type { UserApiAmMeta } from './userApi'
 
 /**
@@ -403,16 +409,18 @@ export const getLinglanAmPlayUrl = async (
   songInfo: LX.Music.MusicInfo,
   quality: LX.Quality
 ): Promise<LinglanMusicUrlResult> => {
+  const builtin = isBuiltinAmEnabled()
   const apiKey = getLinglanApiKey()
-  if (!apiKey) throw new Error('未配置聆澜 API Key')
+  if (!builtin && !apiKey) throw new Error('未配置聆澜 API Key')
 
   const songId = String(
     (songInfo as any)?.songmid ?? (songInfo as any)?.id ?? (songInfo as any)?.meta?.songId ?? ''
   ).trim()
   if (!songId) throw new Error('歌曲 ID 不存在')
 
-  const cacheKey = `am|${songId}|${quality}`
-  const songFailure = readFailure(songFailureCache, songId)
+  const cacheKey = `${builtin ? 'amb' : 'aml'}|${songId}|${quality}`
+  const songFailureKey = `${builtin ? 'amb' : 'aml'}|${songId}`
+  const songFailure = readFailure(songFailureCache, songFailureKey)
   if (songFailure) throw new Error(songFailure)
   const recentFailure = readFailure(failureCache, cacheKey)
   if (recentFailure) throw new Error(recentFailure)
@@ -427,7 +435,13 @@ export const getLinglanAmPlayUrl = async (
       return { url: `file://${cached}`, type: quality, amMeta: { adamId: songId } }
     }
 
-    const info = await getLinglanMusicUrl(songInfo, quality)
+    const info: LinglanMusicUrlResult = builtin
+      ? await getBuiltinAmUrl(songId).then((result) => ({
+          url: result.url,
+          type: quality,
+          amMeta: { adamId: result.adamId },
+        }))
+      : await getLinglanMusicUrl(songInfo, quality)
     const adamId = String(info.amMeta.adamId ?? songId).trim() || songId
     const started = Date.now()
 
@@ -471,8 +485,12 @@ export const getLinglanAmPlayUrl = async (
           throw new Error('AM 播放列表缺少解密密钥 URI')
         }
         const keyUri = media.songKey || media.prefetchKey
-        const prefetchJson = await getPrefetchTemplate(apiKey)
-        const songJson = await getSongTemplate(apiKey, adamId, keyUri)
+        const fetchPrefetch = () =>
+          builtin ? getBuiltinAmPrefetchTemplate() : getPrefetchTemplate(apiKey)
+        const fetchSong = (uri: string) =>
+          builtin ? getBuiltinAmTemplate(adamId, uri) : getSongTemplate(apiKey, adamId, uri)
+        const prefetchJson = await fetchPrefetch()
+        const songJson = await fetchSong(keyUri)
         try {
           await processAmAudio(mediaPath, decPath, prefetchJson, songJson)
         } catch (err) {
@@ -480,8 +498,8 @@ export const getLinglanAmPlayUrl = async (
           prefetchTemplate = null
           songTemplates.delete(`${adamId}|${keyUri}`)
           log.warn(`am_decrypt_retry id=${adamId} reason=${(err as Error)?.message || 'unknown'}`)
-          const freshPrefetch = await getPrefetchTemplate(apiKey)
-          const freshSong = await getSongTemplate(apiKey, adamId, keyUri)
+          const freshPrefetch = await fetchPrefetch()
+          const freshSong = await fetchSong(keyUri)
           await processAmAudio(mediaPath, decPath, freshPrefetch, freshSong)
         }
       } else {
@@ -513,10 +531,12 @@ export const getLinglanAmPlayUrl = async (
     const message = String((err as Error)?.message || err)
     failureCache.set(cacheKey, { until: Date.now() + FAILURE_TTL_MS, message })
     // 上游取 m3u8 失败与音质无关，同歌其它档位也直接短路，避免 5 档 × 重试打爆接口。
-    if (message.includes('failed to get m3u8')) {
-      songFailureCache.set(songId, {
+    if (message.includes('failed to get m3u8') || builtin) {
+      songFailureCache.set(songFailureKey, {
         until: Date.now() + SONG_FAILURE_TTL_MS,
-        message: '聆澜上游暂时无法获取该歌曲（failed to get m3u8），请稍后再试',
+        message: builtin
+          ? `内置 AM 接口暂时不可用：${message}`
+          : '聆澜上游暂时无法获取该歌曲（failed to get m3u8），请稍后再试',
       })
     }
     throw err
