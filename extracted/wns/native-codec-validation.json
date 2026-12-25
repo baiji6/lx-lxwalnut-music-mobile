@@ -1,0 +1,6 @@
+{
+  "native_library": "libWnsLiteNetwork.so",
+  "key_type": "synthetic bytes 0..15",
+  "native_encrypt_python_decrypt": true,
+  "python_encrypt_native_decrypt": true
+}

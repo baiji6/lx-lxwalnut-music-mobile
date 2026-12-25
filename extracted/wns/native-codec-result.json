@@ -1,0 +1,9 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"uuid\":\"d2655d69-d31e-4c18-94cb-f2c8caaf10f0\",\"totalCount\":32,\"offset\":31,\"nextOffset\":32,\"items\":[{\"type\":\"log\",\"level\":\"info\",\"payload\":\"{\\\"tag\\\":\\\"KaraokeWnsNativeCodecV2\\\",\\\"native_cipher_base64\\\":\\\"4SCk0KDBt9seeZZhdfgjYeyfJkliu9411RH+LLcdVW0=\\\",\\\"fixed_cipher_decrypted_base64\\\":\\\"S2FyYW9rZSBXTlMgZml4dHVyZQ==\\\"}\"}]}"
+    }
+  ],
+  "isError": false
+}
