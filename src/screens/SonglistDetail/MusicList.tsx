@@ -137,7 +137,9 @@ export default forwardRef<MusicListType, MusicListProps>(
         ? 'common.wy_cookie'
         : info.source === 'kg'
           ? 'common.kg_cookie'
-          : 'common.tx_cookie'
+          : info.source === 'kw'
+            ? 'common.kw_cookie'
+            : 'common.tx_cookie'
     )
     const heartSource =
       info.source === 'wy' || info.source === 'tx' || info.source === 'kg' ? info.source : null

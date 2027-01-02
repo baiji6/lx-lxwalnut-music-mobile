@@ -5,7 +5,7 @@ import { readQQCookie } from '@/utils/musicSdk/tx/qqCookie'
 export type WebDAVCookieIdentity = { accountId: string; accountKind?: 'qq' | 'wechat' }
 export type WebDAVCookieRenewal = { kind: 'renewal'; before: string; after: string; observedRemote?: string; explicitLogin?: boolean }
 export type WebDAVCookieIntent = { kind: 'login' } | ({ kind: 'logout' } & Partial<WebDAVCookieIdentity>) | WebDAVCookieRenewal
-type Platform = 'tx' | 'wy' | 'kg'
+type Platform = 'tx' | 'wy' | 'kg' | 'kw'
 
 const targetKey = (platform: Platform) => contentTarget(settingState.setting, 'cookies.json').key + ':' + platform
 

@@ -32,6 +32,7 @@ import QQLoginChoiceManager from '@/components/QQLoginChoiceManager.tsx'
 import QQPhoneLoginManager from '@/components/QQPhoneLoginManager.tsx'
 import QQWebLoginManager from '@/components/QQWebLoginManager.tsx'
 import KgWebLoginManager from '@/components/KgWebLoginManager.tsx'
+import KwLoginManager from '@/components/KwLoginManager.tsx'
 import XiaomiWebLoginManager from '@/components/XiaomiWebLoginManager.tsx'
 import ContextSearchManager from '@/components/ContextSearchManager'
 import VideoPlayerManager from '@/components/VideoPlayerManager.tsx'
@@ -287,6 +288,7 @@ export default ({ componentId }: Props) => {
       <QQPhoneLoginManager />
       <QQWebLoginManager />
       <KgWebLoginManager />
+      <KwLoginManager />
       <XiaomiWebLoginManager />
       <VideoPlayerManager />
       <ContextSearchManager />

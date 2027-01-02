@@ -33,6 +33,7 @@ const normalizeListDetailId = (source: LX.OnlineSource, id: string) => {
     if (/^\d+$/.test(numeric)) return numeric
   }
   if (source === 'kg' && raw.startsWith('kg__')) return raw.slice(4)
+  if (source === 'kw' && raw.startsWith('kw__')) return raw.slice(4)
   if (!/[?&:/]/.test(raw)) return raw
   const m = raw.match(/(?:^|[?&])id=(\d+)/) || raw.match(/\/playlist\/(\d+)/)
   return m?.[1] || raw.replace(/^[a-z]+__/, '')
@@ -50,7 +51,7 @@ const getDetailCache = (source: LX.OnlineSource, id: string, refresh: boolean) =
     (refresh && (entry.stale || !(entry.refresh && (entry.pending.size || entry.readers))))
   ) {
     const account =
-      source === 'tx' || source === 'wy' || source === 'kg'
+      source === 'tx' || source === 'wy' || source === 'kg' || source === 'kw'
         ? capturePlaylistAccount(source)
         : undefined
     entry = { pages: new Map(), pending: new Map(), account, refresh, readers: 0 }
@@ -426,7 +427,7 @@ export const forEachListDetailPage = async (
   }
 }
 
-export const resetPlatformPlaylistDetail = (source: 'wy' | 'tx' | 'kg') => {
+export const resetPlatformPlaylistDetail = (source: 'wy' | 'tx' | 'kg' | 'kw') => {
   const prefix = 'sdetail__' + source + '__'
   for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key)
   if (songlistState.listDetailInfo.source === source) songlistActions.clearListDetail()

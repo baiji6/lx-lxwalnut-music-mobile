@@ -359,6 +359,10 @@ export const usePlaylistManage = ({
   )
 
   const handleCreate = useCallback(() => {
+    if (source === 'kw') {
+      toast('酷我歌单暂不支持创建')
+      return
+    }
     if (source !== 'local') {
       setNameText('')
       setNameDialog({ mode: 'create', account: capturePlaylistAccount(source) })
@@ -373,6 +377,7 @@ export const usePlaylistManage = ({
         toolsRef.current?.showMenu({ listInfo: item.listInfo, index: item.userIndex }, position)
         return
       }
+      if (source === 'kw') return
       if (source !== 'local')
         setOnlineMenu({ item, pos: position, account: capturePlaylistAccount(source) })
     },

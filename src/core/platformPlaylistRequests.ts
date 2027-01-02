@@ -1,4 +1,4 @@
-export type PlaylistPlatform = 'wy' | 'tx' | 'kg'
+export type PlaylistPlatform = 'wy' | 'tx' | 'kg' | 'kw'
 
 export type PlaylistRead =
   | 'playlists'

@@ -162,7 +162,7 @@ const mergeSetting = (
   }
 
   const myPageSource = originSettingCopy['common.myPageSource']
-  if (!(['local', 'wy', 'tx', 'kg'] as const).includes(myPageSource)) {
+  if (!(['local', 'wy', 'tx', 'kg', 'kw'] as const).includes(myPageSource)) {
     const next = defaultSetting['common.myPageSource']
     originSettingCopy['common.myPageSource'] = next
     updatedSettingKeys.push('common.myPageSource')

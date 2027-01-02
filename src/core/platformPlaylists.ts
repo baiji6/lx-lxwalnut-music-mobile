@@ -1,12 +1,16 @@
 import {
   addKgLikedSong,
+  addKwLikedSong,
   addTxLikedSong,
   addWyLikedSong,
   removeKgLikedSong,
+  removeKwLikedSong,
   removeTxLikedSong,
   removeWyLikedSong,
   setKgLikedSongs,
   setKgSubscribedPlaylists,
+  setKwLikedSongs,
+  setKwSubscribedPlaylists,
   setTxLikedSongs,
   setTxSubscribedAlbums,
   removeTxSubscribedPlaylist,
@@ -20,9 +24,11 @@ import {
 } from '@/store/user/action'
 import { log } from '@/utils/log'
 import { resetPlatformPlaylistDetail } from '@/core/songlist'
-import userState, { type TxPlaylistInfo } from '@/store/user/state'
+import userState, { type TxPlaylistInfo, type KwPlaylistInfo } from '@/store/user/state'
 import wyUser from '@/utils/musicSdk/wy/user'
 import txUser from '@/utils/musicSdk/tx/user'
+import kwUser from '@/utils/musicSdk/kw/user'
+import kwSongList from '@/utils/musicSdk/kw/songList'
 import {
   getPlaylistSongs,
   getUserPlaylists as getKgUserPlaylists,
@@ -44,9 +50,10 @@ export const playlistPlatformName = {
   wy: 'source_real_wy',
   tx: 'source_real_tx',
   kg: 'source_real_kg',
+  kw: 'source_real_kw',
 } as const
 
-const platforms: PlaylistPlatform[] = ['wy', 'tx', 'kg']
+const platforms: PlaylistPlatform[] = ['wy', 'tx', 'kg', 'kw']
 type LikesDelta = { ids: Array<string | number>; liked: boolean }
 type InitialLikes = { version: number; changes: Map<string, boolean>; task?: Promise<void> }
 const initialLikes = new Map<PlaylistPlatform, InitialLikes>()
@@ -75,6 +82,7 @@ const cookieKeys = {
   wy: 'common.wy_cookie',
   tx: 'common.tx_cookie',
   kg: 'common.kg_cookie',
+  kw: 'common.kw_cookie',
 } as const
 
 const loadPlatformUserData = (source: PlaylistPlatform, startup = false) => {
@@ -120,6 +128,10 @@ export const observePlatformPlaylistAccounts = () => {
           userState.kg_liked_files = null
           setKgLikedSongs([])
           setKgSubscribedPlaylists([])
+          break
+        case 'kw':
+          setKwLikedSongs([])
+          setKwSubscribedPlaylists([])
           break
       }
       loadPlatformUserData(source)
@@ -190,6 +202,36 @@ const refreshQQPlaylists = (account: PlaylistAccount, createdOnly: boolean, ensu
   return createdOnly ? created : Promise.all([created, read(true)]).then(() => {})
 }
 
+/** 拉酷我登录用户的全部歌单（默认列表 / 我喜欢听 / 自建 / 收藏），不遗漏任何一项。 */
+const refreshKwPlaylists = (account: PlaylistAccount) =>
+  playlistRequests.refresh(
+    'kw',
+    account.version,
+    () => isCurrentPlaylistAccount(account),
+    async (isFresh) => {
+      const { cookie } = capturePlaylistAccount('kw')
+      const session = kwUser.parseKwSession(cookie)
+      if (!session) throw new Error('酷我登录已过期，请重新登录')
+      const playlists = await kwUser.getUserPlaylists(session.uid, cookie)
+      if (!isFresh()) return []
+      return playlists.map((p) => ({
+        id: p.id,
+        name: p.title,
+        cover: p.pic,
+        songCount: p.musicnum,
+        desc: p.info,
+        type: p.type,
+        isFavorites: p.isFavorites,
+        isCollected: false,
+      })) as KwPlaylistInfo[]
+    },
+    (lists) => {
+      markLoaded(account, 'playlists')
+      setKwSubscribedPlaylists(lists)
+    },
+    'playlists'
+  )
+
 export const refreshPlatformPlaylists = (
   source: PlaylistPlatform,
   account = capturePlaylistAccount(source),
@@ -198,6 +240,7 @@ export const refreshPlatformPlaylists = (
 ) => {
   if (!account.cookie) return Promise.resolve()
   if (source === 'tx') return refreshQQPlaylists(account, startup)
+  if (source === 'kw') return refreshKwPlaylists(account)
   return playlistRequests.refresh(
     source,
     account.version,
@@ -257,6 +300,10 @@ export const isOwnFavoriteList = (account: PlaylistAccount, listId?: string) => 
       return userState.kg_subscribed_playlists.some(
         (p) => (String(p.id) === id || String(p.listid) === id) && p.isFavorites && !p.isCollected
       )
+    case 'kw':
+      return userState.kw_subscribed_playlists.some(
+        (p) => String(p.id) === id && !!p.isFavorites
+      )
   }
 }
 
@@ -309,6 +356,21 @@ export const refreshPlatformFavoriteSongs = (account: PlaylistAccount) => {
           if (!list.length) throw new Error('获取喜欢歌曲失败：分页不完整')
         }
         return [...seen]
+      }
+      if (source === 'kw') {
+        const favorite = userState.kw_subscribed_playlists.find((p) => p.isFavorites)
+        if (!favorite) return []
+        const size = 1000
+        for (let page = 1; isFresh(); page++) {
+          const detail = await kwSongList.getListDetailDigest8(String(favorite.id), page)
+          for (const song of detail.list ?? []) {
+            if (song.songmid != null && String(song.songmid)) ids.push(String(song.songmid))
+          }
+          if (!detail.list?.length || detail.list.length < size || page * size >= (detail.total ?? 0)) {
+            break
+          }
+        }
+        return ids
       }
 
       const favorite = userState.kg_subscribed_playlists.find(
@@ -363,7 +425,12 @@ export const refreshPlatformFavoriteSongs = (account: PlaylistAccount) => {
       if (initialLikes.get(source) === initial) initialLikes.delete(source)
       markLoaded(account, 'likes')
       if (source === 'kg') userState.kg_liked_files = files ?? null
-      const setLikes = { wy: setWyLikedSongs, tx: setTxLikedSongs, kg: setKgLikedSongs }[source]
+      const setLikes = {
+        wy: setWyLikedSongs,
+        tx: setTxLikedSongs,
+        kg: setKgLikedSongs,
+        kw: setKwLikedSongs,
+      }[source]
       setLikes(ids)
     },
     'likes'
@@ -417,7 +484,9 @@ export const refreshPlatformLibrary = (source: PlaylistPlatform, startup = false
   const account = capturePlaylistAccount(source)
   if (!account.cookie) return Promise.resolve()
   const playlists = refreshPlatformPlaylists(source, account, startup)
-  if (source === 'kg') return playlists.then(() => refreshPlatformFavoriteSongs(account))
+  if (source === 'kg' || source === 'kw') {
+    return playlists.then(() => refreshPlatformFavoriteSongs(account))
+  }
   const requests = [
     playlists,
     refreshPlatformFavoriteSongs(account),
@@ -468,6 +537,7 @@ const applyLikedSongs = (account: PlaylistAccount, { ids, liked }: LikesDelta) =
     wy: liked ? addWyLikedSong : removeWyLikedSong,
     tx: liked ? addTxLikedSong : removeTxLikedSong,
     kg: liked ? addKgLikedSong : removeKgLikedSong,
+    kw: liked ? addKwLikedSong : removeKwLikedSong,
   }[account.source]
   for (const id of ids) {
     const key = String(id)
@@ -530,6 +600,11 @@ export const removePlatformPlaylistFromStore = (
         userState.kg_subscribed_playlists.filter((p) => String(p.id) !== key)
       )
       break
+    case 'kw':
+      setKwSubscribedPlaylists(
+        userState.kw_subscribed_playlists.filter((p) => String(p.id) !== key)
+      )
+      break
   }
 }
 
@@ -540,6 +615,7 @@ export const createPlatformPlaylist = async (
 ) => {
   if (!isCurrentPlaylistAccount(account)) return false
   const { source } = account
+  if (source === 'kw') throw new Error('酷我歌单暂不支持创建')
   if (source === 'wy') {
     await wyUser.createPlaylist(name, undefined, account)
   } else if (source === 'tx') {
@@ -570,6 +646,7 @@ export const deletePlatformPlaylist = async (
 ) => {
   if (!isCurrentPlaylistAccount(account)) return false
   const { source } = account
+  if (source === 'kw') throw new Error('酷我歌单暂不支持删除')
   const id = String(entry.id).replace(/^tx__/, '')
   if (source === 'wy') {
     if (collected) await wyUser.subPlaylist(id, false, account)

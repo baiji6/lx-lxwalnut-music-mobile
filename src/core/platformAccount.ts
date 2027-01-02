@@ -19,13 +19,14 @@ import { bindQQSession } from '@/utils/musicSdk/tx/qqSessionAccess'
 import settingActions from '@/store/setting/action'
 import txUser from '@/utils/musicSdk/tx/user'
 import kgUser from '@/utils/musicSdk/kg/user'
+import kwUser from '@/utils/musicSdk/kw/user'
 import { toMD5 } from '@/utils/tools'
 import { updateSetting } from '@/core/common'
 import { createLog, LOG_SOURCE, txLog } from '@/utils/log'
 import { enqueueWyCookieNativeSync } from '@/utils/wyCookieNativeSync'
 import { cookieIntentPatch, currentCookieIntent, renewalCookieIntentPatch, type WebDAVCookieIdentity } from './sync/webdavCookieIntent'
 
-type PlatformAccountId = 'wy' | 'tx' | 'kg'
+type PlatformAccountId = 'wy' | 'tx' | 'kg' | 'kw'
 export type PlatformCookieStatus =
   | 'loggedOut'
   | 'unchecked'
@@ -87,6 +88,7 @@ const getCookie = (platform: PlatformAccountId) => {
     | 'common.wy_cookie'
     | 'common.tx_cookie'
     | 'common.kg_cookie'
+    | 'common.kw_cookie'
   return platform === 'tx'
     ? normalizeQQCookie(settingState.setting[key])
     : sanitizeCookieWithLog(settingState.setting[key], `account/${platform}`) || ''
@@ -120,6 +122,8 @@ const fetchAccount = async (platform: Exclude<PlatformAccountId, 'tx'>, cookie: 
       return wyUser.getUserInfo(cookie) as Promise<PlatformAccountProfile>
     case 'kg':
       return kgUser.getUserInfo(cookie) as Promise<PlatformAccountProfile>
+    case 'kw':
+      return kwUser.getUserInfo(cookie) as Promise<PlatformAccountProfile>
   }
 }
 
@@ -438,7 +442,7 @@ const registerQQAccount = () => {
 const registeredCookieEvents = new Set<PlatformAccountId>()
 const registerCookiePersistence = (
   platform: Exclude<PlatformAccountId, 'tx'>,
-  settingKey: 'common.wy_cookie' | 'common.kg_cookie'
+  settingKey: 'common.wy_cookie' | 'common.kg_cookie' | 'common.kw_cookie'
 ) => {
   if (registeredCookieEvents.has(platform)) return
   registeredCookieEvents.add(platform)
@@ -479,7 +483,11 @@ export type WebDAVCookieProof = { status: 'valid'; cookie: string; profile: Plat
 
 const fetchIsolatedAccount = async (platform: PlatformAccountId, cookie: string): Promise<PlatformAccountProfile> => {
   if (platform !== 'tx') {
-    const profile = await (platform === 'wy' ? wyUser.getUserInfo(cookie, true) : kgUser.getUserInfo(cookie, true))
+    const profile = await (platform === 'wy'
+      ? wyUser.getUserInfo(cookie, true)
+      : platform === 'kw'
+        ? kwUser.getUserInfo(cookie)
+        : kgUser.getUserInfo(cookie, true))
     return { ...profile, verifiedAccountId: profile.userId ? String(profile.userId) : undefined }
   }
   const info = await txUser.getUserInfo(cookie, 'manual')
@@ -788,6 +796,7 @@ export const initPlatformAccounts = async () => {
   registerQQAccount()
   registerCookiePersistence('wy', 'common.wy_cookie')
   registerCookiePersistence('kg', 'common.kg_cookie')
+  registerCookiePersistence('kw', 'common.kw_cookie')
   startupCookieReady = loadRecords().then(async () => {
     if (!settingState.setting['sync.webdav.autoSync'] || !settingState.setting['sync.webdav.syncCookies'] ||
         !settingState.setting['sync.webdav.url']) return
@@ -802,6 +811,7 @@ export const initPlatformAccounts = async () => {
       checkPlatformAccount('wy'),
       checkQQAccount('startup'),
       checkPlatformAccount('kg'),
+      checkPlatformAccount('kw'),
     ])
   } finally {
     startupCookieReady = undefined

@@ -3,6 +3,28 @@ import { pickAuthorAvatar } from '../utils'
 import { formatPlayTime, decodeName } from '../../index'
 import { formatSinger, objStr2JSON } from './util'
 import album from './album'
+import settingState from '@/store/setting/state'
+
+/** 登录后附带酷我原生设备元数据，保证私有/完整用户歌单明细可访问。 */
+const getKwMetadata = () => {
+  const raw = settingState.setting['common.kw_cookie']
+  if (!raw) return ''
+  const fields = new Map()
+  for (const part of String(raw).split(';')) {
+    const eq = part.indexOf('=')
+    if (eq > 0) fields.set(part.slice(0, eq).trim(), part.slice(eq + 1).trim())
+  }
+  const uid = fields.get('kw_uid')
+  const sid = fields.get('kw_sid')
+  const deviceUser = fields.get('kw_device_user')
+  const appUid = fields.get('kw_app_uid')
+  if (!uid || !sid || !deviceUser || !appUid) return ''
+  return (
+    `user=${deviceUser},ct=11,cv=12220,chid=newpcguanwangmobile,` +
+    `QIMEI36=f2ce3c2ef68ddfd1b2bea7ed00001f314716,tmeAppID=kwplayer,` +
+    `loginUid=${uid},loginSid=${sid},appUid=${appUid},rom=lx_music_mobile/26.12.28,`
+  )
+}
 
 export default {
   _requestObj_tags: null,
@@ -167,9 +189,13 @@ export default {
   getListDetailDigest8(id, page, tryNum = 0) {
     if (tryNum > 2) return Promise.reject(new Error('try max num'))
 
-    const requestObj = httpFetch(this.getListDetailUrl(id, page))
+    const metadata = getKwMetadata()
+    const requestObj = httpFetch(this.getListDetailUrl(id, page), {
+      ...(metadata ? { headers: { Cookies: metadata } } : {}),
+      skipBusinessCheck: true,
+    })
     return requestObj.promise.then(({ body }) => {
-      if (body.result !== 'ok') return this.getListDetail(id, page, ++tryNum)
+      if (body.result !== 'ok') return this.getListDetailDigest8(id, page, ++tryNum)
       return {
         list: this.filterListDetail(body.musiclist),
         page,

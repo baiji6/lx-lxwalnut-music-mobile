@@ -34,6 +34,7 @@ const defaultSetting: LX.AppSetting = {
   'common.tx_cookie': '',
   'common.tx_cookie_source': '',
   'common.kg_cookie': '',
+  'common.kw_cookie': '',
   'common.xiaomusic_did': '',
   'common.xiaomusic_last_url': '',
   'common.xiaomusic_last_time': 0,

@@ -28,6 +28,9 @@ class StateEvent extends Event {
   kgLikedListChanged() {
     this.emit('kgLikedListChanged')
   }
+  kwLikedListChanged() {
+    this.emit('kwLikedListChanged')
+  }
   wyFollowedListChanged() {
     this.emit('wyFollowedListChanged')
   }
@@ -45,6 +48,9 @@ class StateEvent extends Event {
   }
   kgSubscribedPlaylistsChanged() {
     this.emit('kgSubscribedPlaylistsChanged')
+  }
+  kwSubscribedPlaylistsChanged() {
+    this.emit('kwSubscribedPlaylistsChanged')
   }
 
   languageChanged(locale: I18n['locale']) {

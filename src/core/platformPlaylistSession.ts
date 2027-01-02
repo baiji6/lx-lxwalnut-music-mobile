@@ -10,6 +10,7 @@ export interface PlaylistAccount {
 const sessions = {
   wy: { version: 0, cookie: '' },
   kg: { version: 0, cookie: '' },
+  kw: { version: 0, cookie: '' },
 }
 let wyRotation: string | undefined
 
@@ -19,7 +20,12 @@ export const capturePlaylistAccount = (source: PlaylistPlatform): PlaylistAccoun
     return { source, cookie, version: accountVersion }
   }
   const current = sessions[source]
-  const cookie = settingState.setting[source === 'wy' ? 'common.wy_cookie' : 'common.kg_cookie']
+  const cookie =
+    source === 'wy'
+      ? settingState.setting['common.wy_cookie']
+      : source === 'kw'
+        ? settingState.setting['common.kw_cookie']
+        : settingState.setting['common.kg_cookie']
   if (cookie !== current.cookie) {
     current.cookie = cookie
     if (source !== 'wy' || cookie !== wyRotation) current.version++

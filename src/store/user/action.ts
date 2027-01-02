@@ -4,6 +4,7 @@ import state, {
   SubscribedPlaylistInfo,
   TxPlaylistInfo,
   KgPlaylistInfo,
+  KwPlaylistInfo,
 } from './state'
 
 export const setWyUid = (uid: string) => {
@@ -210,4 +211,26 @@ export const removeKgLikedSong = (id: string | number) => {
 export const setKgSubscribedPlaylists = (playlists: KgPlaylistInfo[]) => {
   state.kg_subscribed_playlists = playlists
   global.state_event.kgSubscribedPlaylistsChanged()
+}
+
+export const setKwLikedSongs = (ids: (string | number)[]) => {
+  state.kw_liked_song_ids = new Set(ids.map(String))
+  global.state_event.kwLikedListChanged()
+}
+export const addKwLikedSong = (id: string | number) => {
+  const strId = String(id)
+  if (state.kw_liked_song_ids.has(strId)) return
+  state.kw_liked_song_ids.add(strId)
+  global.state_event.kwLikedListChanged()
+}
+export const removeKwLikedSong = (id: string | number) => {
+  const strId = String(id)
+  if (!state.kw_liked_song_ids.has(strId)) return
+  state.kw_liked_song_ids.delete(strId)
+  global.state_event.kwLikedListChanged()
+}
+
+export const setKwSubscribedPlaylists = (playlists: KwPlaylistInfo[]) => {
+  state.kw_subscribed_playlists = playlists
+  global.state_event.kwSubscribedPlaylistsChanged()
 }

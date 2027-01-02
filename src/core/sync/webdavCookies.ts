@@ -6,7 +6,7 @@ import { readQQCookie, qqMusicKeyExpiry, qqMusicKeyIssuedAt } from '@/utils/musi
 import { currentCookieIntent, type WebDAVCookieIdentity, type WebDAVCookieRenewal } from './webdavCookieIntent'
 import { digest, type SharedRecord, type WebDAVMode } from './webdavSharedState'
 
-export const WEBDAV_COOKIE_PLATFORMS = ['tx', 'wy', 'kg'] as const
+export const WEBDAV_COOKIE_PLATFORMS = ['tx', 'wy', 'kg', 'kw'] as const
 export type WebDAVCookiePlatform = typeof WEBDAV_COOKIE_PLATFORMS[number]
 export type WebDAVCookieEntry = {
   cookie: string
@@ -52,6 +52,12 @@ const projectCookie = (platform: WebDAVCookiePlatform, value: unknown, source?: 
   if (platform === 'wy') {
     if (!fields.get('MUSIC_U')) return
     return { cookie }
+  }
+  if (platform === 'kw') {
+    const uid = fields.get('kw_uid')
+    const sid = fields.get('kw_sid')
+    if (!uid || !sid) return
+    return { cookie, accountId: uuid(uid) }
   }
 
   const userId = fields.get('userid')
@@ -189,7 +195,7 @@ export const chooseCookieDirection = (
   return 'download'
 }
 
-const platformLabels = { tx: 'QQ 音乐', wy: '网易云音乐', kg: '酷狗音乐' } as const
+const platformLabels = { tx: 'QQ 音乐', wy: '网易云音乐', kg: '酷狗音乐', kw: '酷我音乐' } as const
 export const describeWebDAVCookie = (platform: WebDAVCookiePlatform, entry?: WebDAVCookieEntry, proof?: WebDAVCookieProof) => {
   if (!entry) return platformLabels[platform] + ' · 无可同步凭证'
   const login = platform === 'tx' ? entry.accountKind === 'wechat' ? '微信登录' : 'QQ 登录' : ''
@@ -225,7 +231,7 @@ export const applyWebDAVCookieDownload = async (
   const candidate = entry && projectCookie(platform, entry.cookie, entry.source)
   if (!candidate) return 'invalid'
   return installValidatedWebDAVCookie(platform, candidate.cookie, isCurrent,
-    expectedAccountId ?? (platform === 'kg' ? candidate.accountId : undefined), commit, proof)
+    expectedAccountId ?? (platform === 'kg' || platform === 'kw' ? candidate.accountId : undefined), commit, proof)
 }
 
 export const applyWebDAVLogout = (platform: WebDAVCookiePlatform, isCurrent: () => boolean) =>

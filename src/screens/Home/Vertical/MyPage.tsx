@@ -258,6 +258,7 @@ export default memo(
     const wyCookie = useSettingValue('common.wy_cookie')
     const txCookie = useSettingValue('common.tx_cookie')
     const kgCookie = useSettingValue('common.kg_cookie')
+    const kwCookie = useSettingValue('common.kw_cookie')
     const day = useRecommendationDay()
     const qqAccountKey = getRecommendationSessionKey('tx')
     const qqDaily = useSyncExternalStore(subscribeQQDailyCandidates, getQQDailyCandidatesSnapshot)
@@ -274,10 +275,12 @@ export default memo(
       mineActive && (source === 'tx' || platformSheetOpen)
     )
     const kgAccount = usePlatformAccount('kg', kgCookie)
+    const kwAccount = usePlatformAccount('kw', kwCookie)
     const accountMap: Record<Exclude<MyPageSource, 'local'>, PlatformAccountView> = {
       wy: wyAccount,
       tx: txAccount,
       kg: kgAccount,
+      kw: kwAccount,
     }
     const activeAccount = source === 'local' ? null : accountMap[source]
 
@@ -372,15 +375,17 @@ export default memo(
       const id = sheetPlatform
       if (!id) return
       const event =
-        kind === 'phone'
-          ? id === 'tx'
-            ? 'showTxPhoneLogin'
-            : 'showKgWebLogin'
-          : id === 'wy'
-            ? 'showWebLogin'
-            : id === 'tx'
-              ? 'showTxWebLogin'
+        id === 'kw'
+          ? 'showKwLogin'
+          : kind === 'phone'
+            ? id === 'tx'
+              ? 'showTxPhoneLogin'
               : 'showKgWebLogin'
+            : id === 'wy'
+              ? 'showWebLogin'
+              : id === 'tx'
+                ? 'showTxWebLogin'
+                : 'showKgWebLogin'
       if (loginTimerRef.current) clearTimeout(loginTimerRef.current)
       loginTimerRef.current = setTimeout(() => {
         loginTimerRef.current = null
@@ -391,7 +396,15 @@ export default memo(
       const id = sheetPlatform
       if (!id) return
       cancelManualCookieReplacement(id)
-      setCookieDraft(id === 'wy' ? wyCookie : id === 'kg' ? kgCookie : txCookie)
+      setCookieDraft(
+        id === 'wy'
+          ? wyCookie
+          : id === 'kg'
+            ? kgCookie
+            : id === 'kw'
+              ? kwCookie
+              : txCookie
+      )
       setSheetView('cookie')
     }
     const handlePlatformLogout = async () => {
@@ -786,7 +799,7 @@ export default memo(
 
     const openOnlineRec = useCallback(
       async (kind: 'daily' | 'cloud' | 'guess') => {
-        if (source === 'local') return
+        if (source === 'local' || source === 'kw') return
         if (kind === 'cloud' && source !== 'wy') return
         const name =
           kind === 'cloud'
@@ -1081,6 +1094,14 @@ export default memo(
                       onPress: openFavCard,
                     })}
                   </View>
+                ) : source === 'kw' ? (
+                  <View style={styles.cardsRow}>
+                    {renderQuickCard({
+                      title: t('list_name_love'),
+                      subtitle: t('my_page_count_songs', { num: favCardSongs }),
+                      onPress: openFavCard,
+                    })}
+                  </View>
                 ) : source === 'tx' || source === 'kg' ? (
                   /*
                     Platforms with only two cards (QQ: daily recommendation / my favorites;
@@ -1238,7 +1259,11 @@ export default memo(
                     <SheetCard>
                       <SheetRow
                         label={
-                          sheetPlatform === 'wy' ? t('login_web_method') : t('login_phone_method')
+                          sheetPlatform === 'kw'
+                            ? '手机号验证码 / 账号密码登录'
+                            : sheetPlatform === 'wy'
+                              ? t('login_web_method')
+                              : t('login_phone_method')
                         }
                         onPress={() =>
                           startPlatformLogin(sheetPlatform === 'wy' ? 'web' : 'phone')

@@ -15,6 +15,7 @@ export const useOnDemandPlatformPlaylists = (
   useSettingValue('common.wy_cookie')
   useSettingValue('common.tx_cookie')
   useSettingValue('common.kg_cookie')
+  useSettingValue('common.kw_cookie')
   const version = source === 'local' ? -1 : capturePlaylistAccount(source).version
   useEffect(() => {
     if (!active || source === 'local') return
@@ -28,21 +29,23 @@ export const useOnDemandPlatformPlaylists = (
   return version
 }
 
-type LikedPlatform = 'wy' | 'tx' | 'kg'
+type LikedPlatform = 'wy' | 'tx' | 'kg' | 'kw'
 
 const likedIdSetGetters: Record<LikedPlatform, () => Set<string>> = {
   wy: () => state.wy_liked_song_ids,
   tx: () => state.tx_liked_song_ids,
   kg: () => state.kg_liked_song_ids,
+  kw: () => state.kw_liked_song_ids,
 }
 
 const likedListChangedEvents: Record<
   LikedPlatform,
-  'wyLikedListChanged' | 'txLikedListChanged' | 'kgLikedListChanged'
+  'wyLikedListChanged' | 'txLikedListChanged' | 'kgLikedListChanged' | 'kwLikedListChanged'
 > = {
   wy: 'wyLikedListChanged',
   tx: 'txLikedListChanged',
   kg: 'kgLikedListChanged',
+  kw: 'kwLikedListChanged',
 }
 
 const EMPTY_LIKED_IDS = new Set<string>()
@@ -346,6 +349,42 @@ export const useKgSubscribedPlaylists = () => {
     handleUpdate()
     return () => {
       global.state_event.off('kgSubscribedPlaylistsChanged', handleUpdate)
+    }
+  }, [])
+  return list
+}
+
+export const useIsKwLiked = (songId: string | number) => {
+  const strId = String(songId)
+  const [isLiked, setIsLiked] = useState(() => state.kw_liked_song_ids.has(strId))
+
+  useEffect(() => {
+    const handleUpdate = () => {
+      const newLikedStatus = state.kw_liked_song_ids.has(strId)
+      setIsLiked((currentStatus) =>
+        currentStatus === newLikedStatus ? currentStatus : newLikedStatus
+      )
+    }
+    global.state_event.on('kwLikedListChanged', handleUpdate)
+    handleUpdate()
+    return () => {
+      global.state_event.off('kwLikedListChanged', handleUpdate)
+    }
+  }, [strId])
+
+  return isLiked
+}
+
+export const useKwSubscribedPlaylists = () => {
+  const [list, setList] = useState(() => state.kw_subscribed_playlists)
+  useEffect(() => {
+    const handleUpdate = () => {
+      setList([...state.kw_subscribed_playlists])
+    }
+    global.state_event.on('kwSubscribedPlaylistsChanged', handleUpdate)
+    handleUpdate()
+    return () => {
+      global.state_event.off('kwSubscribedPlaylistsChanged', handleUpdate)
     }
   }, [])
   return list

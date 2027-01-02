@@ -49,6 +49,16 @@ export interface KgPlaylistInfo {
   isFavorites?: boolean
 }
 
+export interface KwPlaylistInfo {
+  id: string
+  name: string
+  cover: string
+  songCount: number
+  desc: string
+  type: string
+  isFavorites?: boolean
+}
+
 export interface InitState {
   wy_uid: string | null
   wy_liked_song_ids: Set<string>
@@ -63,6 +73,8 @@ export interface InitState {
   kg_liked_song_ids: Set<string>
   kg_liked_files: { accountVersion: number; listId: string; ids: Map<string, number> } | null
   kg_subscribed_playlists: KgPlaylistInfo[]
+  kw_liked_song_ids: Set<string>
+  kw_subscribed_playlists: KwPlaylistInfo[]
 }
 const state: InitState = {
   wy_uid: null,
@@ -78,6 +90,8 @@ const state: InitState = {
   kg_liked_song_ids: new Set(),
   kg_liked_files: null,
   kg_subscribed_playlists: [],
+  kw_liked_song_ids: new Set(),
+  kw_subscribed_playlists: [],
 }
 
 export const getCachedOwnedPlaylist = (

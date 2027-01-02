@@ -89,6 +89,7 @@ declare global {
       'common.tx_cookie': string
       'common.tx_cookie_source': '' | 'web' | 'native'
       'common.kg_cookie': string
+      'common.kw_cookie': string
       'common.customAppIconPath': string
       'common.customAppIconTransform': string
       'common.xiaomusic_did': string
@@ -137,7 +138,7 @@ declare global {
 
       'common.navOrder': NAV_ID_Type[]
       'common.homeFeedSource': 'wy' | 'tx' | 'kg' | 'kw' | 'mg'
-      'common.myPageSource': 'local' | 'wy' | 'tx' | 'kg'
+      'common.myPageSource': 'local' | 'wy' | 'tx' | 'kg' | 'kw'
       'common.lastOnlinePlaylistNavId': 'nav_my_playlist' | 'nav_tx_playlist' | 'nav_kg_playlist'
       'common.lastDriveNavId': 'nav_onedrive' | 'nav_webdav'
 

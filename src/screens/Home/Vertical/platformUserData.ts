@@ -2,15 +2,21 @@ import { useMemo } from 'react'
 import { useSettingValue } from '@/store/setting/hook'
 import {
   useKgSubscribedPlaylists,
+  useKwSubscribedPlaylists,
   useTxSubscribedPlaylists,
   useWySubscribedPlaylists,
   useWyUid,
 } from '@/store/user/hook'
-import type { KgPlaylistInfo, SubscribedPlaylistInfo, TxPlaylistInfo } from '@/store/user/state'
+import type {
+  KgPlaylistInfo,
+  KwPlaylistInfo,
+  SubscribedPlaylistInfo,
+  TxPlaylistInfo,
+} from '@/store/user/state'
 import { type ListInfoItem } from '@/store/songlist/state'
 import { isCollectedWyPlaylist } from '@/screens/Home/Views/MyPlaylist/PlaylistList'
 
-export type MyPageSource = 'local' | 'wy' | 'tx' | 'kg'
+export type MyPageSource = 'local' | 'wy' | 'tx' | 'kg' | 'kw'
 
 export const MY_PAGE_SOURCES: ReadonlyArray<{
   id: MyPageSource
@@ -21,6 +27,7 @@ export const MY_PAGE_SOURCES: ReadonlyArray<{
   { id: 'tx', title: 'QQ音乐', icon: 'platform-qq' },
   { id: 'wy', title: '网易音乐', icon: 'platform-netease' },
   { id: 'kg', title: '酷狗音乐', icon: 'platform-kugou' },
+  { id: 'kw', title: '酷我音乐', icon: 'platform-kuwo' },
 ]
 
 export type OnlinePlaylistInfo = ListInfoItem & { listid?: number; dirid?: number }
@@ -116,18 +123,50 @@ const buildKgRow = (p: KgPlaylistInfo, isFavorites: boolean): PlatformPlaylistRo
   }
 }
 
+const buildKwRow = (p: KwPlaylistInfo): PlatformPlaylistRow => {
+  const songCount = toSongCount(p)
+  return {
+    id: String(p.id),
+    name: p.name,
+    cover: p.cover,
+    songCount,
+    info: {
+      id: String(p.id),
+      name: p.name,
+      author: '',
+      img: p.cover,
+      play_count: '',
+      desc: p.desc,
+      source: 'kw',
+      userId: '',
+      total: songCount,
+      isFavorites: p.isFavorites,
+    },
+  }
+}
+
 export const usePlatformUserData = (source: MyPageSource): PlatformUserData => {
   const wyPlaylists = useWySubscribedPlaylists()
   const wyUid = useWyUid()
   const txPlaylists = useTxSubscribedPlaylists()
   const kgPlaylists = useKgSubscribedPlaylists()
+  const kwPlaylists = useKwSubscribedPlaylists()
   const wyCookie = useSettingValue('common.wy_cookie')
   const txCookie = useSettingValue('common.tx_cookie')
   const kgCookie = useSettingValue('common.kg_cookie')
+  const kwCookie = useSettingValue('common.kw_cookie')
 
   return useMemo(() => {
     const activeCookie =
-      source === 'wy' ? wyCookie : source === 'tx' ? txCookie : source === 'kg' ? kgCookie : ''
+      source === 'wy'
+        ? wyCookie
+        : source === 'tx'
+          ? txCookie
+          : source === 'kg'
+            ? kgCookie
+            : source === 'kw'
+              ? kwCookie
+              : ''
     if (source !== 'local' && !activeCookie) {
       return { favCount: 0, favorites: null, created: [], collected: [] }
     }
@@ -170,6 +209,27 @@ export const usePlatformUserData = (source: MyPageSource): PlatformUserData => {
         collected: kgPlaylists.filter((p) => p.isCollected).map((p) => buildKgRow(p, false)),
       }
     }
+    if (source === 'kw') {
+      const favorites = kwPlaylists.find((p) => p.isFavorites)
+      const favCount = toSongCount(favorites)
+      return {
+        favCount,
+        favorites: favorites ? buildKwRow(favorites) : null,
+        created: kwPlaylists.filter((p) => p !== favorites).map(buildKwRow),
+        collected: [],
+      }
+    }
     return { favCount: 0, favorites: null, created: [], collected: [] }
-  }, [source, wyPlaylists, wyUid, txPlaylists, kgPlaylists, wyCookie, txCookie, kgCookie])
+  }, [
+    source,
+    wyPlaylists,
+    wyUid,
+    txPlaylists,
+    kgPlaylists,
+    kwPlaylists,
+    wyCookie,
+    txCookie,
+    kgCookie,
+    kwCookie,
+  ])
 }

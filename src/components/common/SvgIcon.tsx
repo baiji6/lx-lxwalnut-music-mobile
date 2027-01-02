@@ -225,6 +225,16 @@ const KugouLogoIcon = ({ size }: { size: number }) => (
   </Svg>
 )
 
+const KuwoLogoIcon = ({ size }: { size: number }) => (
+  <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+    <Circle cx="32" cy="32" r="32" fill="#E4393C" />
+    <Path
+      d="M20 15h7v14.5L39.5 15H48L34.5 29.8 49 49h-9.2L27 33.6V49h-7V15Z"
+      fill="#FFFFFF"
+    />
+  </Svg>
+)
+
 const PlatformSwitchIcon = ({ size, color }: { size: number; color: string }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path
@@ -615,6 +625,8 @@ export const SvgIcon = memo(({ name, size = 15, rawSize, color = '#000', style }
         return <QQMusicLogoIcon size={finalSize} />
       case 'platform-kugou':
         return <KugouLogoIcon size={finalSize} />
+      case 'platform-kuwo':
+        return <KuwoLogoIcon size={finalSize} />
       case 'sync-password':
         return <SyncPasswordIcon size={finalSize} color={color} />
       case 'onedrive':

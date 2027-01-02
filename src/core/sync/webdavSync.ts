@@ -305,7 +305,7 @@ export const prepareWebDAVCookieRenewal = async (platform: WebDAVCookiePlatform,
 }
 const cookieSettingKeys = new Set([
   'common.wy_cookie', 'common.wy_serpapi_key', 'common.tx_cookie', 'common.tx_cookie_source',
-  'common.kg_cookie', 'common.xiaomi_cookie', 'common.xiaomi_service_token', 'sync.webdav.cookieIntents',
+  'common.kg_cookie', 'common.kw_cookie', 'common.xiaomi_cookie', 'common.xiaomi_service_token', 'sync.webdav.cookieIntents',
 ])
 const sharedGroup = (row: WebDAVConflictRow) => row.group ?? row.id
 const domainForRow = (row: WebDAVConflictRow): Exclude<Domain, 'playStats'> | undefined => {
